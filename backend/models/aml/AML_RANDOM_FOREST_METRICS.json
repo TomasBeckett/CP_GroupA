@@ -1,0 +1,91 @@
+{
+  "dataset_rows": 22500,
+  "train_rows": 18000,
+  "test_rows": 4500,
+  "feature_count_before_encoding": 17,
+  "numeric_features": [
+    "amount_original",
+    "amount_idr",
+    "fx_rate_reference",
+    "lag_days",
+    "transaction_hour",
+    "transaction_dayofweek",
+    "transaction_month",
+    "business_dayofweek",
+    "business_month"
+  ],
+  "categorical_features": [
+    "source_system_code",
+    "direction",
+    "currency_original",
+    "channel",
+    "transaction_type",
+    "counterparty_country",
+    "status_from_source",
+    "late_arrival_flag"
+  ],
+  "accuracy": 0.9057777777777778,
+  "precision_suspicious": 0.9582265504869297,
+  "recall_suspicious": 0.93475,
+  "f1_suspicious": 0.9463426980511263,
+  "roc_auc": 0.9331304999999999,
+  "confusion_matrix_labels_order": [
+    "NORMAL",
+    "SUSPICIOUS"
+  ],
+  "confusion_matrix": [
+    [
+      337,
+      163
+    ],
+    [
+      261,
+      3739
+    ]
+  ],
+  "classification_report": {
+    "NORMAL": {
+      "precision": 0.5635451505016722,
+      "recall": 0.674,
+      "f1-score": 0.6138433515482696,
+      "support": 500.0
+    },
+    "SUSPICIOUS": {
+      "precision": 0.9582265504869297,
+      "recall": 0.93475,
+      "f1-score": 0.9463426980511263,
+      "support": 4000.0
+    },
+    "accuracy": 0.9057777777777778,
+    "macro avg": {
+      "precision": 0.760885850494301,
+      "recall": 0.8043750000000001,
+      "f1-score": 0.780093024799698,
+      "support": 4500.0
+    },
+    "weighted avg": {
+      "precision": 0.9143730615996788,
+      "recall": 0.9057777777777778,
+      "f1-score": 0.9093983262174755,
+      "support": 4500.0
+    }
+  },
+  "random_state": 42,
+  "threshold": 0.5,
+  "excluded_columns": [
+    "transaction_id",
+    "source_transaction_reference",
+    "idempotency_key",
+    "account_id",
+    "entity_id",
+    "counterparty_id",
+    "merchant_id",
+    "device_id",
+    "ip_address",
+    "batch_id",
+    "synthetic_pattern",
+    "scenario_label",
+    "aml_type",
+    "aml_label"
+  ]
+}
