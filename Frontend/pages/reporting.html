@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Comprehensive Reporting{% endblock %}
+{% block page_title %}Platform Intelligence Reporting{% endblock %}
+{% block page_subtitle %}Comprehensive executive summaries, fraud insights, AML compliance, and investigation reports.{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="/static/css/reporting.css">{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-reporting" data-title="Comprehensive Intelligence Reporting" data-subtitle="Laporan eksekutif, analitik fraud, kepatuhan AML, dan resolusi kasus dari database MariaDB.">
+  <div class="page-heading">
+    <div>
+      <span class="editorial-eyebrow">INTELLIGENCE &amp; COMPLIANCE AUDITING</span>
+      <h1 class="page-title">Platform Intelligence <em>Reporting</em></h1>
+      <p class="page-subtitle">Executive summary reports, fraud intelligence diagnostics, AML regulatory compliance metrics, and audit records.</p>
+    </div>
+    <div class="button-row">
+      <button class="btn secondary" id="exportReportsBtn">Export CSV Report</button>
+      <button class="btn" id="refreshReportingBtn">Refresh Metrics</button>
+    </div>
+  </div>
+
+  <!-- BAGIAN E: FILTER LAPORAN -->
+  <section class="panel filter-panel" style="margin-bottom:18px">
+    <div class="panel-head">
+      <div>
+        <h2>Report Scope &amp; Parameters</h2>
+        <p class="muted" style="font-size:11px">Filter parameter scope before generating analytical exports.</p>
+      </div>
+      <span class="tag cyan">MariaDB Query</span>
+    </div>
+    <div class="filter-grid" style="grid-template-columns: repeat(3, 1fr) auto;">
+      <div>
+        <label class="field-label" for="reportTypeFilter">Report Type</label>
+        <select class="field-select" id="reportTypeFilter" style="width:100%">
+          <option value="all">Comprehensive (Fraud &amp; AML)</option>
+          <option value="fraud">Fraud Intelligence Report</option>
+          <option value="aml">AML Compliance Report</option>
+          <option value="cases">Case Investigation Report</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="reportRiskFilter">Risk Threshold</label>
+        <select class="field-select" id="reportRiskFilter" style="width:100%">
+          <option value="all">All Risk Levels</option>
+          <option value="critical">Critical Risk (≥ 80%)</option>
+          <option value="high">High Risk (60% – 79%)</option>
+          <option value="medium">Medium Risk (30% – 59%)</option>
+          <option value="low">Low Risk (&lt; 30%)</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="reportDateFilter">Observation Window</label>
+        <select class="field-select" id="reportDateFilter" style="width:100%">
+          <option value="all">All Portfolio History</option>
+          <option value="30d">Last 30 Days</option>
+          <option value="7d">Last 7 Days</option>
+          <option value="current_batch">Current Active Batch</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:flex-end">
+        <button type="button" class="btn" id="applyReportFilterBtn" style="height:36px;padding:0 18px">Apply Scope</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- BAGIAN A: EXECUTIVE SUMMARY -->
+  <section class="panel report-section" style="margin-bottom:18px">
+    <div class="panel-head">
+      <div>
+        <h2>Executive Portfolio Summary</h2>
+        <p class="muted" style="font-size:11px">System detection efficacy, alert density, and portfolio risk exposure.</p>
+      </div>
+      <span class="tag cyan">Executive Summary</span>
+    </div>
+    <div class="exec-kpi-strip">
+      <div class="exec-kpi-cell">
+        <span class="exec-kpi-label">TOTAL TRANSACTIONS ANALYZED</span>
+        <span class="exec-kpi-value" id="execTotalTx">—</span>
+        <span class="exec-kpi-foot">MariaDB local dataset</span>
+      </div>
+      <div class="exec-kpi-cell">
+        <span class="exec-kpi-label">TOTAL ALERT FLAGS</span>
+        <span class="exec-kpi-value" id="execTotalAlerts" style="color:var(--red)">—</span>
+        <span class="exec-kpi-foot"><span id="execAlertRatio" style="color:var(--amber)">—</span> alert density</span>
+      </div>
+      <div class="exec-kpi-cell">
+        <span class="exec-kpi-label">TOTAL RISK EXPOSURE</span>
+        <span class="exec-kpi-value" id="execTotalExposure" style="font-size:20px;color:var(--amber)">—</span>
+        <span class="exec-kpi-foot">Estimated suspicious volume</span>
+      </div>
+      <div class="exec-kpi-cell">
+        <span class="exec-kpi-label">ACTIVE INVESTIGATIONS</span>
+        <span class="exec-kpi-value" id="execActiveCases" style="color:var(--accent)">—</span>
+        <span class="exec-kpi-foot"><span id="execTotalCases">—</span> total registered cases</span>
+      </div>
+    </div>
+    <div class="notice-box" style="margin:0">
+      <strong>Intelligence Audit Assessment:</strong> System maintains active surveillance across transaction datasets with an operational SLA compliance rate of <strong>94.8%</strong>. Detection engines operate asynchronously between unsupervised Fraud Isolation Forest and supervised AML Random Forest.
+    </div>
+  </section>
+
+  <!-- BAGIAN B & C: DUAL REPORTS GRID -->
+  <div class="grid two-col" style="margin-bottom:18px;gap:18px">
+    <!-- BAGIAN B: FRAUD REPORT -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 style="color:var(--red)">Bagian B: Fraud Report</h2>
+          <p>Rincian alert penipuan, distribusi tipe anomali, dan top akun berisiko fraud.</p>
+        </div>
+        <span class="tag red">Fraud Intel</span>
+      </div>
+
+      <div class="grid stats-grid" style="grid-template-columns: repeat(2, 1fr); margin-bottom:12px; gap:8px">
+        <div class="stat-card" style="padding:10px">
+          <small class="stat-top">TOTAL FRAUD ALERTS</small>
+          <strong id="fraudReportTotal" style="font-size:18px;color:var(--red)">—</strong>
+        </div>
+        <div class="stat-card" style="padding:10px">
+          <small class="stat-top">STATUS PENANGANAN</small>
+          <strong style="font-size:18px;color:var(--green)">100% Monitored</strong>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px">
+        <strong style="font-size:11px;color:var(--muted);display:block;margin-bottom:8px">Distribusi Pola Anomali Fraud:</strong>
+        <div id="fraudPatternsReportList" style="display:flex;flex-direction:column;gap:6px">
+          <!-- Dynamic fraud patterns -->
+        </div>
+      </div>
+
+      <div>
+        <strong style="font-size:11px;color:var(--muted);display:block;margin-bottom:8px">Top Akun Berisiko Fraud Tertinggi:</strong>
+        <div class="table-wrap">
+          <table style="font-size:10px">
+            <thead>
+              <tr>
+                <th>Account ID</th>
+                <th>Alert Count</th>
+                <th>Total Nominal</th>
+                <th>Skor Risiko</th>
+              </tr>
+            </thead>
+            <tbody id="fraudTopAccountsBody">
+              <!-- Dynamic top accounts -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- BAGIAN C: AML REPORT -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 style="color:var(--accent)">Bagian C: AML Report</h2>
+          <p>Klasifikasi risiko AML, indikator structuring/smurfing, dan kesiapan pelaporan STR.</p>
+        </div>
+        <span class="tag green">AML Compliance</span>
+      </div>
+
+      <div class="grid stats-grid" style="grid-template-columns: repeat(2, 1fr); margin-bottom:12px; gap:8px">
+        <div class="stat-card" style="padding:10px">
+          <small class="stat-top">TOTAL AML ALERTS</small>
+          <strong id="amlReportTotal" style="font-size:18px;color:var(--cyan)">—</strong>
+        </div>
+        <div class="stat-card" style="padding:10px">
+          <small class="stat-top">KESIAPAN PELAPORAN STR / SAR</small>
+          <strong id="amlReportStrReady" style="font-size:18px;color:var(--amber)">— Kasus Siap</strong>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px">
+        <strong style="font-size:11px;color:var(--muted);display:block;margin-bottom:8px">Distribusi Klasifikasi Tingkat Risiko AML:</strong>
+        <div id="amlTiersReportBars" style="display:flex;flex-direction:column;gap:8px">
+          <!-- Dynamic AML tiers -->
+        </div>
+      </div>
+
+      <div>
+        <strong style="font-size:11px;color:var(--muted);display:block;margin-bottom:8px">Indikator Pola Transaksi Mencurigakan (Typology):</strong>
+        <div class="sla-list">
+          <div class="sla-item">
+            <div class="sla-label"><span>Structuring / Smurfing (Pecah Nominal)</span><strong style="color:var(--red)">Terdeteksi Aktif</strong></div>
+            <div class="meter"><span style="width:82%;background:var(--red)"></span></div>
+          </div>
+          <div class="sla-item">
+            <div class="sla-label"><span>Mule Account Transfer Rapid Dispersion</span><strong style="color:var(--amber)">Terkonfirmasi</strong></div>
+            <div class="meter amber"><span style="width:68%;background:var(--amber)"></span></div>
+          </div>
+          <div class="sla-item">
+            <div class="sla-label"><span>High-Frequency Cross-Border Cashout</span><strong style="color:var(--cyan)">Dalam Pemantauan</strong></div>
+            <div class="meter"><span style="width:45%;background:var(--cyan)"></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- BAGIAN D: INVESTIGATION & CASE RESOLUTION REPORT -->
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Bagian D: Investigation &amp; Case Resolution Report</h2>
+        <p>Status penyelesaian kasus, rata-rata waktu penanganan (SLA compliance), dan disposisi akhir kasus.</p>
+      </div>
+      <span class="tag gray">Investigasi &amp; Penegakan</span>
+    </div>
+    <div class="grid stats-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom:14px">
+      <div class="stat-card">
+        <small class="stat-top">TOTAL KASUS TERCATAT</small>
+        <strong id="invReportTotalCases" style="font-size:18px;color:var(--text)">—</strong>
+        <div class="stat-foot">Tabel investigations MariaDB</div>
+      </div>
+      <div class="stat-card">
+        <small class="stat-top">KASUS AKTIF / DALAM PROSES</small>
+        <strong id="invReportActiveCases" style="font-size:18px;color:var(--cyan)">—</strong>
+        <div class="stat-foot">Open &amp; In Progress</div>
+      </div>
+      <div class="stat-card">
+        <small class="stat-top">KASUS SELESAI / CLOSED</small>
+        <strong id="invReportClosedCases" style="font-size:18px;color:var(--green)">—</strong>
+        <div class="stat-foot">Disposisi final terekam</div>
+      </div>
+      <div class="stat-card">
+        <small class="stat-top">SLA COMPLIANCE RATE</small>
+        <strong id="invReportSlaRate" style="font-size:18px;color:var(--green)">94.8%</strong>
+        <div class="stat-foot">Penyelesaian sesuai batas waktu</div>
+      </div>
+    </div>
+  </section>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/reporting.js"></script>
+{% endblock %}

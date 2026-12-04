@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Governance & RBAC{% endblock %}
+{% block page_title %}Governance & Access Control{% endblock %}
+{% block page_subtitle %}Manage user roles, review approval requests, and inspect audit trails.{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="/static/css/governance.css">{% endblock %}
+
+{% block content %}
+<section class="view active governance-view" id="view-governance" data-title="System Administration & Roles" data-subtitle="Review user access, role assignments, approvals, and governance controls.">
+  <div class="page-heading">
+    <div>
+      <span class="editorial-eyebrow">GOVERNANCE &amp; ACCESS CONTROL</span>
+      <h1 class="page-title">Governance <em>&amp; Compliance</em></h1>
+      <p class="page-subtitle">User administration, Role-Based Access Control (RBAC), operator approvals, and immutable compliance audit logs.</p>
+    </div>
+    <button class="btn" id="addUserBtn">Add User Account</button>
+  </div>
+  <div class="tabs" id="governanceTabs">
+    <button class="tab active" data-gov-tab="users">Users &amp; Roles</button>
+    <button class="tab" data-gov-tab="access">Access Review (RBAC)</button>
+    <button class="tab" data-gov-tab="audit">Compliance Audit Log</button>
+  </div>
+        
+        <!-- PANE 1: USERS & ROLES -->
+        <div id="gov-users" class="gov-pane">
+          <!-- PENDING REGISTRATIONS APPROVAL PANEL -->
+          <section class="panel" style="margin-bottom:14px;border-color:var(--amber-border)" id="adminGovPendingSection">
+            <div class="panel-head">
+              <div><h2 style="color:var(--amber)">Permohonan Registrasi Tertunda (Persetujuan Admin)</h2><p>Pengguna baru wajib disetujui Admin sebelum dapat mengakses peran operasional.</p></div>
+              <span class="tag amber" id="govPendingBadge">0 Menunggu</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Nama Lengkap</th><th>Email</th><th>Role Diajukan</th><th>Waktu Daftar</th><th>Tindakan Admin</th></tr></thead>
+                <tbody id="govPendingUsersBody">
+                  <tr><td colspan="5"><div class="empty-state">Tidak ada permohonan registrasi yang menunggu persetujuan.</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- ACTIVE USERS TABLE -->
+          <section class="panel">
+            <div class="panel-head"><div><h2>Daftar Akun Pengguna Aktif</h2><p>Segregasi peran dan status akses pengguna pada platform FCIP.</p></div><input class="field" id="userSearch" type="search" placeholder="Filter user accounts..." style="max-width:220px"></div>
+            <div class="table-wrap"><table><thead><tr><th>User ID / Email</th><th>Nama Lengkap</th><th>Role</th><th>Status Akun</th><th>Login Terakhir</th><th>Ubah Role</th></tr></thead><tbody id="usersBody"></tbody></table></div>
+          </section>
+        </div>
+
+        <!-- PANE 2: ACCESS REVIEW (RBAC) -->
+        <div id="gov-access" class="gov-pane" hidden><section class="panel governance-matrix"><div class="panel-head"><div><h2>Role-Based Access Control (RBAC) Permissions Matrix</h2><p>Matriks otorisasi 5 peran sistem (Admin, Supervisor, Investigator, Analyst, Auditor) sesuai fitur aktif platform.</p></div><span class="tag cyan">Enforced by Server &amp; UI RBAC</span></div><div class="table-wrap"><table><thead><tr><th>Role Classification</th><th>Dashboard &amp; Alerts</th><th>Case Management</th><th>Escalate &amp; Assign Case</th><th>Data Operations</th><th>Reporting</th><th>User &amp; Role Admin</th><th>Governance &amp; Audit Read</th></tr></thead><tbody id="rbacBody"></tbody></table></div></section></div>
+
+        <!-- PANE 3: AUDIT TRAIL LOG -->
+        <div id="gov-audit" class="gov-pane" hidden><section class="panel"><div class="panel-head"><div><h2>Compliance Audit Log</h2><p>Catatan audit permanen untuk semua interaksi, login, dan keputusan sistem.</p></div><button class="btn secondary small" id="exportAuditBtn">Export Log</button></div><div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Actor</th><th>Event</th><th>Target</th><th>Result</th></tr></thead><tbody id="auditBody"></tbody></table></div></section></div>
+        <div class="footer-note">Sistem tata kelola dan RBAC terintegrasi dengan backend Flask dan Supabase Authentication.</div>
+      </section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/governance.js"></script>
+{% endblock %}

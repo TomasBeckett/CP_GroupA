@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Rule Management{% endblock %}
+{% block page_title %}Detection Rules Library{% endblock %}
+{% block page_subtitle %}Configure velocity limits, structuring thresholds, and behavioral triggers.{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="/static/css/rule-management.css">{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-rules" data-title="Rule Management" data-subtitle="Configure and review transaction-monitoring rules.">
+        <div class="page-heading"><div><div class="eyebrow">Detection controls</div><h1>Rule Management</h1><p>Kelola aturan pemantauan, threshold, dan status aktivasi deteksi transaksi.</p></div><button class="btn" id="addRuleBtn">＋ Create Rule</button></div>
+        <div class="grid stats-grid"><article class="stat-card"><div class="stat-top">TOTAL RULES<span class="stat-symbol">▽</span></div><div class="stat-value" id="ruleTotal">18</div><div class="stat-foot">Monitoring configuration set</div></article><article class="stat-card"><div class="stat-top">ACTIVE RULES<span class="stat-symbol">●</span></div><div class="stat-value" id="ruleActive">15</div><div class="stat-foot">Enabled in monitoring environment</div></article><article class="stat-card"><div class="stat-top">TRIGGERED TODAY<span class="stat-symbol">⌁</span></div><div class="stat-value">247</div><div class="stat-foot">Alert patterns matched</div></article><article class="stat-card"><div class="stat-top">NEEDS REVIEW<span class="stat-symbol">◷</span></div><div class="stat-value" style="color:var(--amber)">3</div><div class="stat-foot">Pending governance approval</div></article></div>
+        <div class="panel-head"><div><h2>Rule Library</h2><p>Aktif/nonaktifkan rule deteksi transaksi.</p></div><select id="ruleFilter" class="field-select" style="width:auto"><option value="">All rules</option><option value="active">Active only</option><option value="inactive">Inactive only</option></select></div><div class="rules-grid" id="rulesGrid"></div>
+      </section>
+
+      <!-- =====================================================================
+           VIEW 6: DATA OPERATIONS & AI MODEL
+           ===================================================================== -->
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/rule-management.js"></script>
+{% endblock %}

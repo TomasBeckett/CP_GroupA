@@ -1,0 +1,421 @@
+/* ==========================================================================
+   FCIP DUAL DATASET SELECTOR STYLES (V-TEKI MINIMALIST REDESIGN)
+   ========================================================================== */
+
+.dual-dataset-selector-container {
+  margin-bottom: 24px;
+}
+
+.dual-dataset-selector-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 960px) {
+  .dual-dataset-selector-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dual-selector-card {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dual-selector-card:hover {
+  border-color: var(--border-active);
+}
+
+/* Fraud Card Accent */
+.dual-selector-card.fraud-card {
+  border-top: 2px solid var(--red);
+}
+
+/* AML Card Accent */
+.dual-selector-card.aml-card {
+  border-top: 2px solid var(--accent);
+}
+
+/* Card Header */
+.dual-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.dual-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dual-card-icon {
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.dual-card-title {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.fraud-card .dual-card-title {
+  color: var(--red);
+}
+
+.aml-card .dual-card-title {
+  color: var(--accent);
+}
+
+.dual-card-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Badges: NEW & LATEST */
+.badge-new {
+  background: var(--green-bg) !important;
+  color: var(--green) !important;
+  border: 1px solid var(--green-border) !important;
+  font-size: 9px !important;
+  font-weight: 600 !important;
+  padding: 2px 6px !important;
+  border-radius: 2px !important;
+  letter-spacing: 0.04em !important;
+  box-shadow: none !important;
+  display: inline-flex;
+  align-items: center;
+}
+
+.badge-latest {
+  background: var(--accent-bg) !important;
+  color: var(--accent) !important;
+  border: 1px solid var(--border-active) !important;
+  font-size: 9px !important;
+  font-weight: 600 !important;
+  padding: 2px 6px !important;
+  border-radius: 2px !important;
+  letter-spacing: 0.04em !important;
+  box-shadow: none !important;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Dropdown styling */
+.dual-select-label {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dual-select {
+  width: 100%;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.dual-select:focus {
+  border-color: var(--accent);
+}
+
+.fraud-card .dual-select:focus {
+  border-color: var(--red);
+}
+
+.aml-card .dual-select:focus {
+  border-color: var(--accent);
+}
+
+/* Info chips grid */
+.dual-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+  margin-top: 4px;
+}
+
+@media (max-width: 600px) {
+  .dual-meta-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.dual-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dual-meta-label {
+  font-size: 8px;
+  text-transform: uppercase;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+.dual-meta-val {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.dual-meta-val.code {
+  font-family: var(--font-mono);
+  color: var(--accent);
+  font-size: 10px;
+}
+
+/* Empty State Card */
+.dual-selector-empty {
+  background: var(--bg-dark);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-sm);
+  padding: 18px 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.dual-selector-empty a.btn {
+  font-size: 10px;
+  padding: 5px 12px;
+}
+
+/* Legacy & Global Single Selectors (Preserved & Styled) */
+.gds-card {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gds-select {
+  width: 100%;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+}
+
+.gds-select:focus {
+  border-color: var(--accent);
+}
+
+.gds-info-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gds-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gds-type-pill {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.single-dataset-selector-card {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.single-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.single-card-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.single-card-icon {
+  color: var(--accent);
+  line-height: 1.4;
+}
+
+.single-card-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.single-card-subtitle {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.single-select-body {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.single-select-control-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.single-select-label {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.single-dataset-select {
+  min-width: 0;
+  flex: 1;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  font: inherit;
+}
+
+.single-dataset-select:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.single-card-badge-row .gds-status-pill {
+  display: inline-flex;
+  padding: 3px 8px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--border-active);
+  border-radius: 2px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.single-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+}
+
+.single-meta-item {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.single-meta-label {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.single-meta-val {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.single-meta-val.code {
+  color: var(--accent);
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 700px) {
+  .single-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .single-card-header,
+  .single-select-control-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .single-dataset-selector-card {
+    padding: 14px;
+  }
+}
