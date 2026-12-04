@@ -1,5 +1,51 @@
-.env
-.venv/
-**/__pycache__/
+# Python
+__pycache__/
 *.py[cod]
+*$py.class
+*.so
+.Python
+env/
+.venv/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtualenv / IDE
+.idea/
 .vscode/
+*.swp
+*.swo
+
+# Environment & Secrets
+.env
+!.env.example
+
+# Temporary and log files
+*.log
+scratch/
+archive_backup/
+*.bak
+*.tmp
+
+# Staging uploads & temp datasets
+data/staging_uploads/
+database/dataset/transaction/staging_uploads/
+database/dataset/staging_uploads/
+
+# Operating System files
+.DS_Store
+Thumbs.db
