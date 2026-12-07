@@ -117,7 +117,7 @@ Vercel dapat menjalankan Flask FCIP sebagai Python Function. Berkas `app.py`, `r
 
    Untuk TiDB Cloud Starter, pilih koneksi **MySQL Compatible**, gunakan host, port, dan username persis seperti yang tampil di **Connect**, serta aktifkan TLS melalui `DB_SSL=true`. Buat secret dengan `python -c "import secrets; print(secrets.token_urlsafe(48))"` dan masukkan langsung di halaman import atau **Project Settings → Environment Variables**. Jangan commit `.env` atau menaruh secret di chat. Jika memakai Preview deployment, isi variabel yang sama untuk Preview.
 3. Setelah variabel tersimpan, deploy. Siapkan schema di database baru: dari komputer lokal yang punya akses, isi `.env` lokal dengan variabel database dan jalankan `python database/init_database.py`; alternatifnya, jalankan `database/schema.sql` pada SQL console provider.
-4. Setelah schema tersedia, jalankan `python -m backend.provision_public_demo` dari root proyek dengan `.env` lokal yang menunjuk ke database eksternal. Script meminta konfirmasi `RESET`, membuat atau memperbarui satu admin dengan password baru, lalu menonaktifkan akun seed lainnya. Redeploy aplikasi jika diperlukan.
+4. Setelah schema tersedia, jalankan `python -m backend.provision_public_demo` dari root proyek dengan `.env` lokal yang menunjuk ke database eksternal. Script meminta konfirmasi `RESET`, membuat atau memperbarui satu admin dengan password baru, lalu menonaktifkan akun seed lainnya. Untuk mereset satu akun tanpa mengubah pengguna lain, jalankan `python -m backend.reset_user_credentials`; script mempertahankan role, mengganti password, dan mengaktifkan hanya akun yang dipilih. Redeploy aplikasi jika diperlukan.
 5. Buka domain yang ditampilkan Vercel dan cek `/api/health`; pastikan koneksi database dan kedua model berstatus siap sebelum membagikan link. Jangan bagikan kredensial admin; pengguna dapat mendaftar dan menunggu persetujuan.
 
 **Batas demo Vercel:** request body dibatasi 4,5 MB oleh Vercel; konfigurasi ini membatasi Flask hingga 4.000.000 byte. Upload dataset besar atau banyak file sekaligus dapat ditolak. FCIP memakai `/tmp` untuk staging dan CSV hasil di Vercel; filesystem itu sementara dan tidak cocok untuk menyimpan histori setelah instance berganti. Jadi konfigurasi ini membuat UI/API tersedia untuk demo, tetapi upload dan histori yang harus persisten memerlukan integrasi object storage/database sebelum dipakai sebagai layanan operasional. Gunakan hanya data sintetis.
@@ -138,11 +138,12 @@ python -m backend.fraud.train
 Training Fraud memakai `FCIP_Transaction_350000_FK_FIXED.csv` jika tersedia; jika tidak, loader memakai `FCIP_Fraud_Synthetic_Training.csv` dan file referensi yang sudah ada. Model Fraud yang tersimpan sekarang dilatih dari benchmark sintetis; metriknya bukan bukti performa atas fraud nyata. Jangan melatih ulang model AML dengan benchmark fraud ini sebagai pengganti data AML yang representatif. Rincian dataset ada di [dokumentasi database](database/README.md).
 
 ### 5. Upload Dataset & Alur Kerja Operasional
-1. **Data Operations → Unified Data Upload** (diakses oleh `admin`, `supervisor`, `auditor` — aksi upload diizinkan untuk `admin`, `analyst`, `supervisor`, `data_engineer`):
+1. **Data Operations → Unified Data Upload** (diakses oleh `admin`, `supervisor`, dan `auditor`; Auditor hanya dapat membaca riwayat. Upload, validasi file, pemrosesan, dan penutupan batch hanya diizinkan untuk `admin` dan `supervisor`):
    - Unggah file transaksi CSV/Excel (`transaction_id`, `account_id`, kolom nominal, dan kolom waktu transaksi). Maksimal 5 file per batch (batas payload 50 MB).
    - File `Customer`, `Account`, `Device`, dan `Merchant` dapat disertakan untuk memperkaya 46 fitur relasional Fraud & AML.
 2. **Alert Queue & Case Management**:
    - Klik **Account ID** di **Alert Queue** untuk melihat detail investigasi akun dan membuat kasus (`+ Create Case`).
+   - `admin`, `supervisor`, `investigator`, dan `analyst` dapat memperbarui status alert; hanya `admin` dan `supervisor` yang dapat mengubah penugasan alert. Analyst tidak dapat membuat atau mengubah kasus, sedangkan Auditor hanya dapat membaca.
    - Pada **Case Management**, apabila seorang **Investigator** mengubah status kasus menjadi **ESCALATED**, kasus tersebut terkunci dari pengubahan Investigator dan **hanya Admin atau Supervisor** yang dapat mengubah status maupun menugaskan ulang ke Investigator lain dari database atau memilih `Unassigned` agar dapat diambil oleh penyelidik yang tersedia.
 3. **Reporting & Governance**:
    - **Reporting**: Analisis cakupan Comprehensive, Fraud, AML, atau Cases beserta ekspor CSV.
@@ -168,10 +169,12 @@ python -m unittest tests.test_dashboard_actions tests.test_reporting tests.test_
 
 Semua akun default menggunakan kata sandi: `Password123!`
 
+Password default hanya untuk demo lokal. Login production menolak password `Password123!`; gunakan password khusus per akun. Untuk reset satu akun production tanpa menonaktifkan akun lain, jalankan `python -m backend.reset_user_credentials` dari root proyek dengan `.env` yang menunjuk ke database production.
+
 | Role | Email Institusi | Hak Akses Utama |
 |---|---|---|
 | **Administrator** (`admin`) | `admin@fcip.id` | Akses penuh seluruh modul, persetujuan registrasi, manajemen role/user, reassignment kasus `ESCALATED` |
 | **Supervisor** (`supervisor`) | `supervisor@fcip.id` | Dashboard, Alert Queue, Case Management (termasuk kasus `ESCALATED` & penugasan ulang), Data Operations, Reporting (tanpa akses Governance) |
 | **Investigator** (`investigator`) | `investigator@fcip.id` | Dashboard, Alert Queue, Case Management (kasus non-`ESCALATED`), Reporting, pemeriksaan screening & graph (Read-Only) |
-| **Analyst** (`analyst`) | `analyst@fcip.id` | Dashboard, Alert Queue, pemeriksaan screening & graph (Read-Only) |
+| **Analyst** (`analyst`) | `analyst@fcip.id` | Dashboard, pembaruan status Alert Queue (tanpa penugasan), pemeriksaan screening & graph (Read-Only); tanpa Case Management, Reporting, atau Data Operations |
 | **Compliance Auditor** (`auditor`) | `auditor@fcip.id` | Pemeriksaan lintas modul secara Read-Only, screening/graph, & pembacaan Compliance Audit Log |
