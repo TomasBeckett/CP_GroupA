@@ -80,6 +80,7 @@ FCIP/
    DB_NAME=financial_crime
    DB_USER=root
    DB_PASSWORD=
+   DB_SSL=false
    SECRET_KEY=fcip-secret-token-key-2026-indonesia
    AUTH_MODE=local_jwt
    ```
@@ -94,6 +95,32 @@ atau:
 python backend/app.py
 ```
 Aplikasi aktif di **http://127.0.0.1:5001/** (host & port dapat diubah via variabel lingkungan `FCIP_HOST` dan `FCIP_PORT`).
+
+### Deploy demo ke Vercel
+
+Vercel dapat menjalankan Flask FCIP sebagai Python Function. Berkas `app.py`, `requirements.txt`, `pyproject.toml`, `vercel.json`, dan `build_vercel.py` menyiapkan entrypoint dan aset frontend untuk proses import.
+
+1. Push perubahan ini ke GitHub dan buat database MySQL/MariaDB eksternal yang menerima koneksi dari Vercel.
+2. Di Vercel, pilih **Add New → Project → Import** dan pilih repository FCIP. Biarkan Root Directory di root repository. Sebelum deployment pertama, isi variabel Production berikut dengan kredensial database:
+
+   ```text
+   APP_ENV=production
+   DB_HOST=<host database>
+   DB_PORT=<port database>
+   DB_NAME=<nama database>
+   DB_USER=<user database non-root>
+   DB_PASSWORD=<password database>
+   DB_SSL=true
+   SECRET_KEY=<secret acak minimal 32 karakter>
+   AUTH_MODE=local_jwt
+   ```
+
+   Untuk TiDB Cloud Starter, pilih koneksi **MySQL Compatible**, gunakan host, port, dan username persis seperti yang tampil di **Connect**, serta aktifkan TLS melalui `DB_SSL=true`. Buat secret dengan `python -c "import secrets; print(secrets.token_urlsafe(48))"` dan masukkan langsung di halaman import atau **Project Settings → Environment Variables**. Jangan commit `.env` atau menaruh secret di chat. Jika memakai Preview deployment, isi variabel yang sama untuk Preview.
+3. Setelah variabel tersimpan, deploy. Siapkan schema di database baru: dari komputer lokal yang punya akses, isi `.env` lokal dengan variabel database dan jalankan `python database/init_database.py`; alternatifnya, jalankan `database/schema.sql` pada SQL console provider.
+4. Setelah schema tersedia, jalankan `python -m backend.provision_public_demo` dari root proyek dengan `.env` lokal yang menunjuk ke database eksternal. Script meminta konfirmasi `RESET`, membuat atau memperbarui satu admin dengan password baru, lalu menonaktifkan akun seed lainnya. Redeploy aplikasi jika diperlukan.
+5. Buka domain yang ditampilkan Vercel dan cek `/api/health`; pastikan koneksi database dan kedua model berstatus siap sebelum membagikan link. Jangan bagikan kredensial admin; pengguna dapat mendaftar dan menunggu persetujuan.
+
+**Batas demo Vercel:** request body dibatasi 4,5 MB oleh Vercel; konfigurasi ini membatasi Flask hingga 4.000.000 byte. Upload dataset besar atau banyak file sekaligus dapat ditolak. FCIP memakai `/tmp` untuk staging dan CSV hasil di Vercel; filesystem itu sementara dan tidak cocok untuk menyimpan histori setelah instance berganti. Jadi konfigurasi ini membuat UI/API tersedia untuk demo, tetapi upload dan histori yang harus persisten memerlukan integrasi object storage/database sebelum dipakai sebagai layanan operasional. Gunakan hanya data sintetis.
 
 ### 4. Pelatihan Ulang Model ML (Opsional)
 Dataset referensi dimuat secara dinamis via `backend/config/paths.py` (`database/dataset/` atau fallback `data/`):
