@@ -39,8 +39,8 @@
 
           var roleAllowed = {
             admin: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1, governance: 1 },
-            analyst: { dashboard: 1, alerts: 1 },
-            investigator: { dashboard: 1, alerts: 1, cases: 1, reporting: 1 },
+            analyst: { dashboard: 1, alerts: 1, rules: 1 },
+            investigator: { dashboard: 1, alerts: 1, rules: 1, cases: 1, reporting: 1 },
             supervisor: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1 },
             auditor: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1, governance: 1 }
           };
@@ -231,7 +231,9 @@
       <a class="nav-item {% if active_page == 'cases' %}active{% endif %}" href="/cases" data-view="cases" data-roles="admin,investigator,supervisor,auditor">
         <span class="nav-icon">◫</span>Case Management<span class="nav-count">8</span>
       </a>
-      <!-- Rule Management hidden from UI navigation as per directive; internal audit endpoints preserved -->
+      <a class="nav-item {% if active_page == 'rules' %}active{% endif %}" href="/rules" data-view="rules" data-roles="admin,analyst,investigator,supervisor,auditor">
+        <span class="nav-icon">◇</span>Rule Management
+      </a>
       <a class="nav-item {% if active_page == 'operations' %}active{% endif %}" href="/operations" data-view="operations" data-roles="admin,supervisor,auditor">
         <span class="nav-icon">⌘</span>Data Operations
       </a>
