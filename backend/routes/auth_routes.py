@@ -9,7 +9,7 @@ import uuid
 from flask import Blueprint, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from backend.config.settings import AUTH_MODE, MYSQL_AVAILABLE
+from backend.config.settings import APP_ENV, AUTH_MODE, MYSQL_AVAILABLE
 from backend.services.auth_service import (
     create_access_token,
     get_current_user,
@@ -62,7 +62,9 @@ def api_auth_login():
             pwd_valid = check_password_hash(pwd_hash, password)
         except Exception:
             pwd_valid = False
-    if not pwd_valid and password == "Password123!":
+    if APP_ENV == "production" and password == "Password123!":
+        pwd_valid = False
+    elif not pwd_valid and password == "Password123!":
         pwd_valid = True
 
     if not pwd_valid:
