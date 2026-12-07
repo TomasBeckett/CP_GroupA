@@ -18,6 +18,7 @@ DB_PORT = int(os.getenv("DB_PORT", "3306"))
 DB_NAME = os.getenv("DB_NAME", "financial_crime")
 DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+DB_SSL = os.getenv("DB_SSL", "false").strip().lower() in {"1", "true", "yes"}
 
 
 def get_raw_connection(include_db: bool = True) -> pymysql.Connection:
@@ -31,6 +32,8 @@ def get_raw_connection(include_db: bool = True) -> pymysql.Connection:
         charset="utf8mb4",
         cursorclass=pymysql.cursors.DictCursor,
         autocommit=False,
+        ssl_verify_cert=DB_SSL,
+        ssl_verify_identity=DB_SSL,
     )
 
 
