@@ -1,25 +1,33 @@
-# Panduan Demo dan Konfirmasi Kontribusi
+# Panduan Menjalankan Aplikasi dan Kontribusi Anggota
 
-## Run lokal sebelum demo (Windows PowerShell)
+## Alur menjalankan aplikasi (Windows PowerShell)
 
 Jalankan perintah dari root repository: `H:\tomas\Github\CP_GroupA`.
 
-1. Pastikan MySQL/MariaDB aktif. `.env` harus menunjuk ke database lokal yang benar (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`). Jika dependensi belum terpasang, jalankan `python -m pip install -r requirements.txt`.
-2. Koneksi lokal dan akun demo sebelumnya sudah diperiksa. Database kini berisi batch transaksi/prediksi hasil demo terdahulu. **Jangan jalankan ulang inisialisasi database untuk persiapan presentasi ini.** Terapkan migrasi aditif `database/migrations/003_monitoring_rules.sql` satu kali melalui klien MySQL/phpMyAdmin sebelum backend dijalankan; jangan drop/truncate tabel. Untuk instalasi baru saja, isi `.env` lalu jalankan `python database/init_database.py`.
-3. Jalankan backend di terminal pertama dan biarkan terminal tetap terbuka:
+1. Pastikan Python dan dependensi tersedia. Jika dependensi belum terpasang, jalankan:
+
+   ```powershell
+   python -m pip install -r requirements.txt
+   ```
+
+2. Pastikan layanan MySQL/MariaDB aktif dan `.env` menunjuk ke database yang benar (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`).
+3. Siapkan database sesuai kondisinya:
+   - **Database yang sudah berisi data:** jangan jalankan ulang inisialisasi, dan jangan drop/truncate tabel. Terapkan migrasi aditif `database/migrations/003_monitoring_rules.sql` satu kali melalui klien MySQL/phpMyAdmin jika belum diterapkan.
+   - **Instalasi baru:** isi `.env`, lalu jalankan `python database/init_database.py`.
+4. Jalankan backend di terminal pertama dan biarkan terminal tetap terbuka:
 
    ```powershell
    python -m backend.app
    ```
 
-4. Buka [http://127.0.0.1:5001/](http://127.0.0.1:5001/) di browser. Kredensial admin lokal yang sudah diuji: `admin@fcip.id` / `Password123!`. Semua kredensial demo tercantum di README utama.
 5. Periksa [http://127.0.0.1:5001/api/health](http://127.0.0.1:5001/api/health). Sebelum upload, kondisi yang diharapkan: `ok: true`, `database_connected: true`, `models.aml: true`, `models.fraud: true`. `dataset_connected: false` dan `scored_transaction_rows: 0` masih wajar sebelum upload pertama.
+6. Buka [http://127.0.0.1:5001/](http://127.0.0.1:5001/) di browser dan login. Kredensial admin lokal yang sudah diuji: `admin@fcip.id` / `Password123!`. Semua kredensial demo tercantum di README utama.
 
-Jika port 5001 sedang digunakan, hentikan server lama dengan `Ctrl+C` pada terminalnya. Setelah demo, hentikan backend dengan cara yang sama.
+Jika port 5001 sedang digunakan, hentikan server lama dengan `Ctrl+C` pada terminalnya. Setelah selesai, hentikan backend dengan cara yang sama.
 
-### 1. Jalankan upload pertama sekali
+### Langkah 7 — Unggah dataset
 
-Database lokal telah memiliki riwayat upload dan sebagian data referensi. Untuk demo yang dapat diulang dengan relasi yang lengkap, unggah **lima file berikut bersama-sama** agar referensi tersedia dan sistem menjalankan AML + Fraud:
+Database lokal telah memiliki riwayat upload dan sebagian data referensi. Untuk alur yang dapat diulang dengan relasi lengkap, unggah **lima file berikut bersama-sama** agar referensi tersedia dan sistem menjalankan AML + Fraud:
 
 | Jenis | File |
 |---|---|
@@ -37,49 +45,41 @@ Batch lama di database lokal dibuat sebelum penyimpanan `merchant_id`/`device_id
 
 **Jangan pakai `FCIP_Fraud_Synthetic_Training.csv` untuk mengharapkan alert AML.** Itu benchmark anomali Fraud, bukan dataset AML. Pada batch 1.000 baris yang baru diuji, AML memang `COMPLETED` dan menyimpan 1.000 prediksi, tetapi semuanya `NORMAL` (skor maksimum 0.468, di bawah ambang 0.50); alert yang muncul berasal dari Fraud. Sebaliknya, pemeriksaan tanpa menyimpan pada model AML aktif memberi 6/10 prediksi `SUSPICIOUS` untuk `dummy_transactions_siap_upload.csv`. File demo itu tetap sintetis dan hasilnya hanya untuk memperagakan alur, bukan validasi AML nyata.
 
-### 2. Tunjukkan hasil alur kerja
+### Langkah 8 — Tinjau hasil dan alur kerja
 
 1. **Dashboard** — ringkas statistik setelah upload.
 2. **Alert Queue** — buka alert yang tersedia dan tunjukkan skor/tingkat risiko. Bila model tidak membuat alert, tunjukkan hasil scoring batch sebagai gantinya; jangan menjanjikan bahwa setiap transaksi pasti menjadi alert.
 3. **Case Management** — tunjukkan alur tindak lanjut alert/case jika ada alert yang sesuai.
 4. **Rule Management** — tunjukkan toggle/threshold aturan yang tersimpan, ringkasan risiko customer/merchant, batch/model monitoring, lalu klik **Graph dataset scoring terbaru**. Perubahan aturan oleh Admin/Supervisor tersimpan dan memengaruhi batch Fraud berikutnya.
 5. **Entity Resolution** — gunakan nama/kandidat contoh fiktif untuk menunjukkan hasil rekomendasi; sistem tidak melakukan auto-merge.
-6. **PEP & Sanctions Watchlist** — watchlist sengaja kosong. Bila ingin memperagakan match, tambahkan satu entri fiktif yang jelas berlabel demo melalui akun admin/supervisor, periksa namanya, lalu hapus entri demo tersebut setelah presentasi. Jangan gunakan nama orang nyata atau menyebut daftar kosong sebagai bukti tidak ada kecocokan.
+6. **PEP & Sanctions Watchlist** — watchlist sengaja kosong. Bila ingin memperagakan match, tambahkan satu entri fiktif yang jelas berlabel demo melalui akun admin/supervisor, periksa namanya, lalu hapus entri demo tersebut setelah selesai. Jangan gunakan nama orang nyata atau menyebut daftar kosong sebagai bukti tidak ada kecocokan.
 7. **Reporting / Governance** — akhiri dengan ringkasan laporan dan audit trail.
-
-**Batas klaim saat presentasi:** upload belum menjalankan screening watchlist secara otomatis. Rule engine demo mendukung aturan bawaan yang dapat diaktif/nonaktifkan; ini bukan mesin aturan AML generik dan belum menggantikan tinjauan kepatuhan. Skor model adalah prioritas tinjauan, bukan keputusan otomatis.
-
-## Status tujuh domain Group A (MVP demo lokal)
-
-| Domain | Yang dapat didemokan | Batas MVP |
-|---|---|---|
-| D1 Ingestion & data quality | Unified upload, validasi kolom/nominal, pemeriksaan relasi ID antar-file, hasil pemeriksaan di UI | Relasi tanpa file referensi berstatus belum diuji; belum ada karantina/lineage produksi |
-| D2 Entity resolution | Rekomendasi kecocokan nama/alias dengan skor dan tinjauan manusia | Tidak ada auto-merge atau keputusan resolusi persisten |
-| D3 Risk scoring customer/merchant | Agregat jumlah transaksi, suspicious, eksposur, rata-rata dan maksimum risiko AML/Fraud | Skor agregat untuk prioritas demo, bukan profil risiko regulasi |
-| D4 Transaction monitoring & rules | Aturan bawaan tersimpan di MySQL; toggle/threshold digunakan oleh batch Fraud selanjutnya | Belum ada editor rule DSL atau eksekusi jadwal streaming |
-| D5 Anomaly & graph | Model anomali Fraud sintetis dan graph account-counterparty/device dari transaksi hasil scoring | Benchmark sintetis; metrik tidak membuktikan kinerja pada fraud nyata |
-| D6 Screening/watchlist | CRUD PEP/sanksi, pemeriksaan fuzzy manual, sumber dan URL dapat dicatat | Watchlist sengaja kosong; upload tidak menjalankan screening otomatis |
-| D13 Rule & model monitoring | Status 10 batch terakhir, status AML/Fraud, jumlah rule aktif, ketersediaan metrik training | Belum menghitung drift statistik atau memonitor kualitas label produksi |
-
-Ketujuh domain di atas lengkap untuk **MVP demo lokal**, bukan siap produksi. Domain Group B yang sudah tersedia tidak diubah oleh pekerjaan ini.
 
 ### Cek cepat sebelum mulai
 
 - Backend menampilkan URL `http://127.0.0.1:5001/` dan `/api/health` menunjukkan database serta kedua model siap.
-- Login admin berhasil sebelum hari presentasi.
+- Login admin.
 - Lima file muncul sebagai `TRANSACTION`, `ACCOUNT`, `CUSTOMER`, `DEVICE`, `MERCHANT`; hasil deteksi `DUAL`.
 - Selesaikan upload pertama sebelum demo dan pastikan halaman Dashboard/Alert Queue dapat dibuka.
 - Jika unggahan gagal, baca pesan error pada halaman; jangan menjalankan ulang batch tanpa memeriksa riwayat upload terlebih dahulu.
 
 ## Alur demo per peran
 
-| Peran | Demo yang disarankan | Batas akses utama |
+| Peran | Demo | Batas akses utama |
 |---|---|---|
 | Admin | Tinjau/approve akun, kelola watchlist, cek audit log, lalu buka dashboard dan laporan. | Akses penuh; kelola watchlist dan data pengguna. |
 | Supervisor | Upload transaksi contoh, periksa scoring/alert, buka graph dataset terbaru, kelola watchlist, dan tinjau/assign case. | Operasional dan kelola watchlist; tanpa administrasi role pengguna. |
 | Analyst | Buka dashboard/alert, lakukan pemeriksaan nama dan entity resolution, lalu tinjau graph. | Read-only untuk watchlist/rule templates; tidak mengelola akun/case. |
 | Investigator | Tinjau alert/case, lakukan pemeriksaan nama dan entity resolution, lalu lihat graph. | Tidak mengubah watchlist; proses update case mengikuti status/otorisasi. |
 | Auditor | Tinjau dashboard, screening, graph, report, dan audit trail. | Read-only; tidak dapat mengubah watchlist, rules, atau data operasional. |
+
+## Kontribusi anggota
+
+| Anggota | Kontribusi | Bukti pekerjaan |
+|---|---|---|
+| **Tomas Becket** | Mengembangkan layanan backend FCIP, termasuk pembuatan dan pengelolaan endpoint API, validasi serta pemrosesan dataset, integrasi database MariaDB, pengelolaan proses upload, dan penyimpanan hasil prediksi serta alert. | Source code backend, implementasi endpoint API, konfigurasi koneksi database, dokumentasi struktur tabel, commit GitHub, dan hasil pengujian API. |
+| **Paulus Ungirwalu** | Mengembangkan pipeline Machine Learning untuk deteksi Fraud dan AML, meliputi preprocessing data, feature engineering, integrasi model Isolation Forest dan Random Forest, proses inference, perhitungan risk score, klasifikasi tingkat risiko, serta integrasi hasil prediksi dengan sistem alert. | Source code preprocessing dan pipeline ML, file model `.joblib`, notebook eksperimen, hasil pengujian inference, evaluasi model, dan dokumentasi hasil prediksi. |
+| **Revaldo Fransisco Hohary** | Mengembangkan antarmuka dan visualisasi FCIP, meliputi Dashboard monitoring, Unified Data Upload, Dataset Selector, Alert Queue dan Incoming Alert Records, Alert Detail, Case Management, Reporting, serta Governance. Mengintegrasikan frontend dengan API backend menggunakan JavaScript dan memastikan informasi Fraud dan AML ditampilkan sesuai dataset yang dipilih. | Source code HTML, CSS, dan JavaScript, implementasi integrasi API, tampilan antarmuka setiap halaman, hasil pengujian interaksi pengguna, dan commit GitHub. |
 
 ## Rule, risk, screening, dan graph API
 
