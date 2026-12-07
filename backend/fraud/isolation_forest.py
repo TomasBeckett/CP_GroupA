@@ -1,7 +1,6 @@
 """FCIP Fraud Isolation Forest Anomaly Detection Module.
 
-Implements unsupervised anomaly detection for fraudulent transactions,
-velocity spikes, device spoofing, and abnormal transaction amounts.
+Implements unsupervised anomaly scoring for transaction outliers.
 """
 from __future__ import annotations
 
@@ -22,13 +21,14 @@ FRAUD_CATEGORICAL = CATEGORICAL
 
 
 class FraudIsolationForest(BaseEstimator, ClassifierMixin):
-    """Calibrated Isolation Forest for Fraud Detection.
+    """Sigmoid-transformed Isolation Forest score for Fraud Detection.
     
-    Provides scikit-learn compatible interface with calibrated continuous risk scores:
-      - predict_proba(X) -> [[1 - risk, risk], ...]
+    Provides a scikit-learn compatible interface. The sigmoid scores are not
+    calibrated probabilities:
+      - predict_proba(X) -> [[1 - score, score], ...] (uncalibrated)
       - predict(X) -> [0 (NORMAL) or 1 (SUSPICIOUS)]
       - decision_function(X) -> raw isolation score
-      - risk_scores(X) -> calibrated anomaly probability in [0.0, 1.0]
+      - predict_risk_scores(X) -> sigmoid-transformed anomaly score
     """
 
     def __init__(
@@ -67,12 +67,19 @@ class FraudIsolationForest(BaseEstimator, ClassifierMixin):
             ("categorical", cat_pipe, FRAUD_CATEGORICAL),
         ])
 
-    def fit(self, X: pd.DataFrame, y=None):
+    def _prepare_features(self, X: pd.DataFrame) -> pd.DataFrame:
         if not isinstance(X, pd.DataFrame):
             X = pd.DataFrame(X, columns=FRAUD_FEATURES)
+        X = X[FRAUD_FEATURES].copy()
+        for column in FRAUD_CATEGORICAL:
+            values = X[column].astype("string")
+            X[column] = values.astype(object).where(values.notna(), np.nan)
+        return X
 
+    def fit(self, X: pd.DataFrame, y=None):
+        X = self._prepare_features(X)
         self.preprocessor_ = self._build_preprocessor()
-        X_trans = self.preprocessor_.fit_transform(X[FRAUD_FEATURES])
+        X_trans = self.preprocessor_.fit_transform(X)
 
         self.isolation_forest_ = IsolationForest(
             n_estimators=self.n_estimators,
@@ -86,25 +93,22 @@ class FraudIsolationForest(BaseEstimator, ClassifierMixin):
 
     def decision_function(self, X: pd.DataFrame) -> np.ndarray:
         """Returns raw isolation forest decision score (higher = normal, lower = anomaly)."""
-        if not isinstance(X, pd.DataFrame):
-            X = pd.DataFrame(X, columns=FRAUD_FEATURES)
-        X_trans = self.preprocessor_.transform(X[FRAUD_FEATURES])
+        X = self._prepare_features(X)
+        X_trans = self.preprocessor_.transform(X)
         return self.isolation_forest_.decision_function(X_trans)
 
     def predict_risk_scores(self, X: pd.DataFrame) -> np.ndarray:
-        """Calibrates isolation decision score to a probability [0.0, 1.0].
+        """Maps isolation decision scores to a bounded [0.0, 1.0] ranking score.
         
-        Using a logistic sigmoid function centered around the decision threshold (0.0):
-        Score 0.0 (decision boundary at contamination percentile) maps to exactly 0.50 (50%).
-        Inliers map to < 0.30 (LOW/MEDIUM risk).
-        Severe outliers map to >= 0.80 (CRITICAL risk).
+        The logistic sigmoid is a monotonic transformation, not probability
+        calibration. A decision score of 0.0 maps to 0.50.
         """
         raw = self.decision_function(X)
         scores = 1.0 / (1.0 + np.exp(self.calibration_slope * raw))
         return np.clip(scores, 0.0001, 0.9999)
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        """Returns probability matrix [[P(NORMAL), P(SUSPICIOUS)], ...]."""
+        """Returns uncalibrated score pairs [[1 - score, score], ...]."""
         risk = self.predict_risk_scores(X)
         return np.column_stack([1.0 - risk, risk])
 
