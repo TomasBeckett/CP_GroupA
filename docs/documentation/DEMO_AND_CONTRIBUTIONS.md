@@ -50,10 +50,7 @@ Batch lama di database lokal dibuat sebelum penyimpanan `merchant_id`/`device_id
 1. **Dashboard** — ringkas statistik setelah upload.
 2. **Alert Queue** — buka alert yang tersedia dan tunjukkan skor/tingkat risiko. Bila model tidak membuat alert, tunjukkan hasil scoring batch sebagai gantinya; jangan menjanjikan bahwa setiap transaksi pasti menjadi alert.
 3. **Case Management** — tunjukkan alur tindak lanjut alert/case jika ada alert yang sesuai.
-4. **Rule Management** — tunjukkan toggle/threshold aturan yang tersimpan, ringkasan risiko customer/merchant, batch/model monitoring, lalu klik **Graph dataset scoring terbaru**. Perubahan aturan oleh Admin/Supervisor tersimpan dan memengaruhi batch Fraud berikutnya.
-5. **Entity Resolution** — gunakan nama/kandidat contoh fiktif untuk menunjukkan hasil rekomendasi; sistem tidak melakukan auto-merge.
-6. **PEP & Sanctions Watchlist** — watchlist sengaja kosong. Bila ingin memperagakan match, tambahkan satu entri fiktif yang jelas berlabel demo melalui akun admin/supervisor, periksa namanya, lalu hapus entri demo tersebut setelah selesai. Jangan gunakan nama orang nyata atau menyebut daftar kosong sebagai bukti tidak ada kecocokan.
-7. **Reporting / Governance** — akhiri dengan ringkasan laporan dan audit trail.
+4. **Reporting / Governance** — akhiri dengan ringkasan laporan dan audit trail. Monitoring, screening, dan entity-resolution APIs tetap tersedia untuk integrasi, tetapi tidak memiliki halaman di antarmuka web.
 
 ### Cek cepat sebelum mulai
 
