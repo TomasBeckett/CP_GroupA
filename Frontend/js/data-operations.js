@@ -195,6 +195,7 @@ function handleFilesAdded(newFiles) {
         detectedType: 'detecting...',
         isValid: false,
         missingColumns: [],
+        warnings: [],
         rowCount: 0
       });
     }
@@ -243,7 +244,9 @@ function renderStagedFiles() {
       ? type : 'unknown';
 
     const colBadge = item.isValid
-      ? '<span class="badge-valid-col ok">✓ Valid</span>'
+      ? (item.warnings && item.warnings.length
+        ? `<span class="badge-valid-col" style="background:rgba(222,160,50,.15);color:var(--amber)" title="${escapeHtml(item.warnings.join('; '))}">✓ Valid · ${item.warnings.length} warning</span>`
+        : '<span class="badge-valid-col ok">✓ Valid</span>')
       : (item.missingColumns && item.missingColumns.length > 0)
         ? `<span class="badge-valid-col err" title="Kurang: ${item.missingColumns.join(', ')}">✕ Kolom Kurang</span>`
         : '<span class="badge-valid-col" style="background:var(--bg-secondary);color:var(--text-muted)">Memeriksa...</span>';
@@ -302,6 +305,7 @@ async function triggerDatasetDetection() {
             matched.detectedType = df.detected_type;
             matched.isValid = df.is_valid;
             matched.missingColumns = df.missing_columns || [];
+            matched.warnings = df.warnings || [];
             matched.rowCount = df.row_count || 0;
           }
         });
@@ -342,9 +346,12 @@ function updateRelationalChecklist(summary, pipelineMode) {
 
   const summaryBadge = $('#relationalSummaryBadge');
   if (summaryBadge) {
-    if (summary.overall_valid) {
+    if (summary.status === 'NOT_CHECKED') {
+      summaryBadge.className = 'tag amber';
+      summaryBadge.textContent = 'Relasi belum diuji';
+    } else if (summary.overall_valid) {
       summaryBadge.className = 'tag green';
-      summaryBadge.textContent = 'Relasi Terverifikasi';
+      summaryBadge.textContent = 'Relasi terlampir tervalidasi';
     } else if (pipelineMode === 'AML_ONLY') {
       summaryBadge.className = 'tag cyan';
       summaryBadge.textContent = 'Mode AML (Standar Transaksi)';
