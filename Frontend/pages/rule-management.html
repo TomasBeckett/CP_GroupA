@@ -12,34 +12,66 @@
       <h1>Rule Management</h1>
       <p>Kelola dan tinjau aturan pemantauan transaksi.</p>
     </div>
-    <button class="btn" id="addRuleBtn" type="button">＋ Create Rule</button>
   </div>
   <div class="grid stats-grid">
-    <article class="stat-card"><div class="stat-top">RULE TEMPLATES</div><div class="stat-value" id="ruleTotal">0</div><div class="stat-foot">Daftar referensi di sesi ini</div></article>
-    <article class="stat-card"><div class="stat-top">ACTIVE TEMPLATES</div><div class="stat-value" id="ruleActive">0</div><div class="stat-foot">Status aktif hanya berlaku di sesi UI ini</div></article>
+    <article class="stat-card"><div class="stat-top">MONITORING RULES</div><div class="stat-value" id="ruleTotal">0</div><div class="stat-foot">Konfigurasi tersimpan di database</div></article>
+    <article class="stat-card"><div class="stat-top">ACTIVE RULES</div><div class="stat-value" id="ruleActive">0</div><div class="stat-foot">Aturan aktif diterapkan pada pipeline Fraud</div></article>
   </div>
   <div class="panel">
     <div class="panel-head">
-      <div><h2>Rule Library</h2><p>Template aturan; toggle dan aturan baru belum disimpan sebagai konfigurasi backend.</p></div>
+      <div><h2>Rule Library</h2><p>Toggle dan threshold disimpan serta digunakan pada scoring batch Fraud berikutnya.</p></div>
       <div class="toolbar">
         <input class="field" id="ruleSearch" type="search" placeholder="Cari aturan..." aria-label="Cari aturan">
         <select id="ruleCategoryFilter" class="field-select" aria-label="Filter kategori">
           <option value="">Semua kategori</option>
           <option value="Velocity">Velocity</option>
-          <option value="Structuring">Structuring</option>
+          <option value="Amount">Amount</option>
           <option value="Geographic">Geographic</option>
           <option value="Device">Device</option>
-          <option value="Screening">Screening</option>
         </select>
       </div>
     </div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>ID</th><th>Aturan</th><th>Kategori</th><th>Threshold</th><th>Status sesi</th></tr></thead>
-        <tbody id="rulesTableBody"></tbody>
+        <thead><tr><th>ID</th><th>Aturan</th><th>Kategori</th><th>Threshold / parameters</th><th>Status</th></tr></thead>
+        <tbody id="rulesTableBody"><tr><td colspan="5">Memuat aturan...</td></tr></tbody>
       </table>
     </div>
   </div>
+
+  <section class="panel" style="margin-top:16px">
+    <div class="panel-head">
+      <div><h2>Customer &amp; Merchant Risk</h2><p>Ringkasan dari prediksi AML dan Fraud yang tersimpan untuk transaksi terbaru.</p></div>
+      <div class="toolbar">
+        <select id="entityRiskType" class="field-select" aria-label="Jenis entitas risiko">
+          <option value="customer">Customer</option>
+          <option value="merchant">Merchant</option>
+          <option value="account">Account</option>
+        </select>
+        <button class="btn secondary" id="loadEntityRisk" type="button">Muat risiko</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Entitas</th><th>Transaksi</th><th>Suspicious</th><th>Total IDR</th><th>Avg risk</th><th>Max risk</th></tr></thead>
+        <tbody id="entityRiskBody"><tr><td colspan="6">Pilih jenis entitas untuk memuat ringkasan.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" style="margin-top:16px">
+    <div class="panel-head">
+      <div><h2>Rule &amp; Model Monitoring</h2><p>Metrik model berasal dari benchmark training; bukan jaminan performa pada fraud nyata.</p></div>
+      <button class="btn secondary" id="refreshMonitoringStatus" type="button">Refresh status</button>
+    </div>
+    <p id="modelMonitoringSummary" role="status">Memuat status model dan batch...</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Batch</th><th>Baris</th><th>AML</th><th>Fraud</th><th>Dibuat</th></tr></thead>
+        <tbody id="monitoringBatchesBody"><tr><td colspan="5">Memuat batch...</td></tr></tbody>
+      </table>
+    </div>
+  </section>
 
   <section class="panel" style="margin-top:16px">
     <div class="panel-head">
