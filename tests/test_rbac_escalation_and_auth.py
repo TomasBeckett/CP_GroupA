@@ -163,6 +163,29 @@ class TestRbacEscalationAndAuth:
         assert reg.get_json()["name_exists"] is True
         assert reg.get_json()["email_exists"] is True
 
+    def test_seed_password_is_rejected_in_production(self):
+        @contextmanager
+        def cursor(commit=False):
+            class FakeCursor:
+                def execute(self, *_args, **_kwargs):
+                    pass
+
+                def fetchone(self):
+                    return {"password_hash": "valid-hash", "status": "Active", "role": "admin"}
+
+            yield FakeCursor()
+
+        with patch("backend.routes.auth_routes.MYSQL_AVAILABLE", True), \
+                patch("backend.routes.auth_routes.get_db_cursor", side_effect=cursor), \
+                patch("backend.routes.auth_routes.check_password_hash", return_value=True), \
+                patch("backend.routes.auth_routes.APP_ENV", "production"):
+            response = self.client.post(
+                "/api/auth/login",
+                json={"email": "admin@fcip.id", "password": "Password123!"},
+            )
+
+        assert response.status_code == 401
+
     def test_rendered_pages_and_assets_logo(self):
         home = self.client.get("/")
         gov = self.client.get("/governance")
