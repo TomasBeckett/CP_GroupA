@@ -40,7 +40,7 @@ FCIP/
 │   ├── import_fcip_data.py   # Impor data sintetis ke MariaDB
 │   └── README.md
 │
-├── docs/                     # Dokumentasi arsitektur & laporan evaluasi model
+├── docs/                     # Arsitektur, laporan evaluasi model, dan panduan demo/kontribusi
 │   ├── architecture/
 │   └── documentation/
 │
@@ -48,8 +48,6 @@ FCIP/
 ├── tests/                    # Unit & integration testing suites
 ├── .env.example              # Contoh konfigurasi variabel lingkungan
 ├── .gitignore                # Aturan pengabaian file Git
-├── AML_RANDOM_FOREST_REPORT.md
-├── FRAUD_ISOLATION_FOREST_REPORT.md
 ├── README.md                 # Dokumentasi utama proyek
 └── requirements.txt          # Dependensi Python level root
 ```
@@ -103,9 +101,14 @@ Dataset referensi dimuat secara dinamis via `backend/config/paths.py` (`database
 # Latih ulang model AML (Random Forest) -> backend/models/aml/
 python -m backend.aml.train
 
+# Buat ulang benchmark sintetis Fraud jika diperlukan
+python -m backend.fraud.generate_training_data --rows 100000 --seed 42
+
 # Latih ulang model Fraud (Isolation Forest) -> backend/models/fraud/
 python -m backend.fraud.train
 ```
+
+Training Fraud memakai `FCIP_Transaction_350000_FK_FIXED.csv` jika tersedia; jika tidak, loader memakai `FCIP_Fraud_Synthetic_Training.csv` dan file referensi yang sudah ada. Model Fraud yang tersimpan sekarang dilatih dari benchmark sintetis; metriknya bukan bukti performa atas fraud nyata. Jangan melatih ulang model AML dengan benchmark fraud ini sebagai pengganti data AML yang representatif. Rincian dataset ada di [dokumentasi database](database/README.md).
 
 ### 5. Upload Dataset & Alur Kerja Operasional
 1. **Data Operations → Unified Data Upload** (diakses oleh `admin`, `supervisor`, `auditor` — aksi upload diizinkan untuk `admin`, `analyst`, `supervisor`, `data_engineer`):
@@ -118,13 +121,18 @@ python -m backend.fraud.train
    - **Reporting**: Analisis cakupan Comprehensive, Fraud, AML, atau Cases beserta ekspor CSV.
    - **Governance**: Persetujuan registrasi akun baru, manajemen role/status user (khusus Admin), matriks **Access Review (RBAC)**, dan **Compliance Audit Log**.
 
-### 6. Menjalankan Pengujian
+### 6. Demo screening, entity resolution, dan graph
+Daftar screening dimulai kosong dan dikelola melalui endpoint `/api/screening/entities`; aplikasi tidak menyertakan daftar sanksi/PEP nyata. Matching entity menghasilkan kandidat untuk tinjauan manusia dan tidak melakukan auto-merge. Endpoint graph menerima transaksi yang dipilih (maksimal 5.000 per permintaan). Petunjuk request, batasan, serta persiapan demo online ada di [Panduan Demo dan Konfirmasi Kontribusi](docs/documentation/DEMO_AND_CONTRIBUTIONS.md).
+
+Laporan evaluasi terbaru tersedia di [AML](docs/documentation/AML_RANDOM_FOREST_REPORT.md) dan [Fraud](docs/documentation/FRAUD_ISOLATION_FOREST_REPORT.md). Benchmark Fraud sintetis saat ini menghasilkan ROC-AUC 0.5804 dan recall SUSPICIOUS 0.1328; angka ini hanya mengukur pola sintetis dan tidak layak dijadikan klaim performa produksi.
+
+### 7. Menjalankan Pengujian
 ```bash
 # Pengujian autentikasi & RBAC end-to-end (terhadap server lokal aktif)
 python -X utf8 tests/test_login.py
 
 # Pengujian unit RBAC, case escalation, reporting, & upload (tanpa server eksternal)
-python -m unittest tests.test_dashboard_actions tests.test_reporting tests.test_rbac_escalation_and_auth
+python -m unittest tests.test_dashboard_actions tests.test_reporting tests.test_rbac_escalation_and_auth tests.test_monitoring tests.test_fraud_training_data
 ```
 
 ---
@@ -137,6 +145,6 @@ Semua akun default menggunakan kata sandi: `Password123!`
 |---|---|---|
 | **Administrator** (`admin`) | `admin@fcip.id` | Akses penuh seluruh modul, persetujuan registrasi, manajemen role/user, reassignment kasus `ESCALATED` |
 | **Supervisor** (`supervisor`) | `supervisor@fcip.id` | Dashboard, Alert Queue, Case Management (termasuk kasus `ESCALATED` & penugasan ulang), Data Operations, Reporting (tanpa akses Governance) |
-| **Investigator** (`investigator`) | `investigator@fcip.id` | Dashboard, Alert Queue, Case Management (kasus non-`ESCALATED`), Reporting |
-| **Analyst** (`analyst`) | `analyst@fcip.id` | Dashboard, Alert Queue |
-| **Compliance Auditor** (`auditor`) | `auditor@fcip.id` | Pemeriksaan lintas modul secara Read-Only & pembacaan Compliance Audit Log |
+| **Investigator** (`investigator`) | `investigator@fcip.id` | Dashboard, Alert Queue, Case Management (kasus non-`ESCALATED`), Reporting, pemeriksaan screening & graph (Read-Only) |
+| **Analyst** (`analyst`) | `analyst@fcip.id` | Dashboard, Alert Queue, pemeriksaan screening & graph (Read-Only) |
+| **Compliance Auditor** (`auditor`) | `auditor@fcip.id` | Pemeriksaan lintas modul secara Read-Only, screening/graph, & pembacaan Compliance Audit Log |
