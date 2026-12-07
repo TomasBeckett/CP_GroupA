@@ -18,6 +18,181 @@ READ_ROLES = ("admin", "analyst", "investigator", "supervisor", "auditor")
 WRITE_ROLES = ("admin", "supervisor")
 
 
+@monitoring_bp.get("/api/monitoring/rules")
+@require_roles(*READ_ROLES)
+def list_monitoring_rules():
+    with get_db_cursor(commit=False) as cur:
+        cur.execute(
+            """SELECT rule_id, rule_name, description, category, condition_type,
+                      threshold_value, parameters_json, score_boost, enabled, updated_at
+               FROM monitoring_rules ORDER BY category, rule_id"""
+        )
+        rows = cur.fetchall() or []
+    for row in rows:
+        for field in ("threshold_value", "score_boost"):
+            if row.get(field) is not None:
+                row[field] = float(row[field])
+        row["enabled"] = int(row.get("enabled") or 0)
+        if row.get("updated_at") is not None:
+            row["updated_at"] = str(row["updated_at"])
+    return jsonify({"ok": True, "rules": rows})
+
+
+@monitoring_bp.put("/api/monitoring/rules/<rule_id>")
+@require_roles(*WRITE_ROLES)
+def update_monitoring_rule(rule_id: str):
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not body:
+        return jsonify({"ok": False, "error": "Body harus berisi enabled dan/atau threshold_value."}), 400
+    if "enabled" not in body and "threshold_value" not in body:
+        if "parameters_json" not in body:
+            return jsonify({"ok": False, "error": "Body harus berisi enabled, threshold_value, atau parameters_json."}), 400
+
+    updates = []
+    params = []
+    if "enabled" in body:
+        if not isinstance(body["enabled"], bool):
+            return jsonify({"ok": False, "error": "enabled harus boolean."}), 400
+        updates.append("enabled = %s")
+        params.append(int(body["enabled"]))
+    if "threshold_value" in body:
+        try:
+            threshold = float(body["threshold_value"])
+            if threshold < 0 or threshold > 1_000_000_000_000_000:
+                raise ValueError
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "threshold_value harus angka antara 0 dan 1e15."}), 400
+        updates.append("threshold_value = %s")
+        params.append(threshold)
+    if "parameters_json" in body:
+        parameters = body["parameters_json"]
+        if isinstance(parameters, str):
+            try:
+                parameters = json.loads(parameters)
+            except json.JSONDecodeError:
+                return jsonify({"ok": False, "error": "parameters_json harus berupa JSON object yang valid."}), 400
+        if not isinstance(parameters, dict):
+            return jsonify({"ok": False, "error": "parameters_json harus berupa JSON object."}), 400
+        if len(json.dumps(parameters, ensure_ascii=False)) > 4000:
+            return jsonify({"ok": False, "error": "parameters_json maksimal 4000 karakter."}), 400
+        updates.append("parameters_json = %s")
+        params.append(json.dumps(parameters, ensure_ascii=False))
+
+    updates.append("updated_by = %s")
+    user = get_current_user() or {}
+    actor = str(user.get("name") or user.get("email") or user.get("sub") or "unknown")
+    params.extend([actor, rule_id])
+    with get_db_cursor(commit=True) as cur:
+        affected = cur.execute(
+            f"UPDATE monitoring_rules SET {', '.join(updates)} WHERE rule_id = %s",
+            tuple(params),
+        )
+        if not affected:
+            cur.execute("SELECT rule_id FROM monitoring_rules WHERE rule_id = %s", (rule_id,))
+            affected = bool(cur.fetchone())
+    if not affected:
+        return jsonify({"ok": False, "error": "Aturan monitoring tidak ditemukan."}), 404
+
+    record_audit_log(actor, "MONITORING_RULE_UPDATED", rule_id)
+    return jsonify({"ok": True, "rule_id": rule_id})
+
+
+@monitoring_bp.get("/api/monitoring/entity-risk")
+@require_roles(*READ_ROLES)
+def entity_risk_summary():
+    entity_type = (request.args.get("entity_type") or "customer").strip().lower()
+    limit_value = request.args.get("limit", "100")
+    try:
+        limit = int(limit_value)
+        if entity_type not in {"customer", "merchant", "account"} or not 1 <= limit <= 500:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({
+            "ok": False,
+            "error": "entity_type harus customer, merchant, atau account; limit harus 1-500.",
+        }), 400
+
+    if entity_type == "customer":
+        identity = "c.customer_id"
+        label = "COALESCE(c.full_name, c.customer_id)"
+        joins = "LEFT JOIN accounts a ON a.account_id = t.account_id LEFT JOIN customers c ON c.customer_id = a.customer_id"
+        where = "c.customer_id IS NOT NULL"
+    elif entity_type == "merchant":
+        identity = "t.merchant_id"
+        label = "COALESCE(m.merchant_name, t.merchant_id)"
+        joins = "LEFT JOIN merchants m ON m.merchant_id = t.merchant_id"
+        where = "t.merchant_id IS NOT NULL AND t.merchant_id <> ''"
+    else:
+        identity = "t.account_id"
+        label = "t.account_id"
+        joins = ""
+        where = "t.account_id IS NOT NULL AND t.account_id <> ''"
+
+    risk = "GREATEST(COALESCE(ap.risk_score, 0), COALESCE(fp.risk_score, 0))"
+    query = f"""
+        SELECT {identity} AS entity_id, {label} AS entity_name,
+               COUNT(DISTINCT t.transaction_id) AS transaction_count,
+               COUNT(DISTINCT CASE
+                   WHEN ap.prediction = 'SUSPICIOUS' OR fp.prediction = 'SUSPICIOUS'
+                   THEN t.transaction_id END) AS suspicious_count,
+               COALESCE(SUM(t.amount_idr), 0) AS total_amount_idr,
+               COALESCE(AVG({risk}), 0) AS average_risk_score,
+               COALESCE(MAX({risk}), 0) AS maximum_risk_score
+        FROM transactions t
+        {joins}
+        LEFT JOIN aml_predictions ap
+          ON ap.transaction_id = t.transaction_id AND ap.upload_batch_id = t.batch_id
+        LEFT JOIN fraud_predictions fp
+          ON fp.transaction_id = t.transaction_id AND fp.upload_batch_id = t.batch_id
+        WHERE {where}
+          AND (ap.prediction IS NOT NULL OR fp.prediction IS NOT NULL)
+        GROUP BY {identity}, {label}
+        ORDER BY maximum_risk_score DESC, suspicious_count DESC, transaction_count DESC
+        LIMIT %s
+    """
+    with get_db_cursor(commit=False) as cur:
+        cur.execute(query, (limit,))
+        rows = cur.fetchall() or []
+    for row in rows:
+        for key in ("total_amount_idr", "average_risk_score", "maximum_risk_score"):
+            row[key] = float(row.get(key) or 0)
+        for key in ("transaction_count", "suspicious_count"):
+            row[key] = int(row.get(key) or 0)
+    return jsonify({"ok": True, "entity_type": entity_type, "entities": rows})
+
+
+@monitoring_bp.get("/api/monitoring/status")
+@require_roles(*READ_ROLES)
+def monitoring_status():
+    with get_db_cursor(commit=False) as cur:
+        cur.execute(
+            """SELECT batch_id, dataset_name, total_rows, aml_status, fraud_status,
+                      overall_status, created_at, processed_at
+               FROM upload_batches ORDER BY created_at DESC LIMIT 10"""
+        )
+        batches = cur.fetchall() or []
+        cur.execute(
+            """SELECT COUNT(*) AS total_rules,
+                      SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) AS active_rules
+               FROM monitoring_rules"""
+        )
+        rule_counts = cur.fetchone() or {}
+
+    for batch in batches:
+        batch["total_rows"] = int(batch.get("total_rows") or 0)
+        for field in ("created_at", "processed_at"):
+            if batch.get(field) is not None:
+                batch[field] = str(batch[field])
+    return jsonify({
+        "ok": True,
+        "recent_batches": batches,
+        "rules": {
+            "total": int(rule_counts.get("total_rules") or 0),
+            "active": int(rule_counts.get("active_rules") or 0),
+        },
+    })
+
+
 def _screening_entries() -> list[Dict[str, Any]]:
     with get_db_cursor(commit=False) as cur:
         cur.execute(
