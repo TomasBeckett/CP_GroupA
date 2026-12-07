@@ -12,18 +12,18 @@
       <h1 class="page-title">Governance <em>&amp; Compliance</em></h1>
       <p class="page-subtitle">User administration, Role-Based Access Control (RBAC), operator approvals, and immutable compliance audit logs.</p>
     </div>
-    <button class="btn" id="addUserBtn">Add User Account</button>
+    <button class="btn" id="addUserBtn" data-roles="admin">Add User Account</button>
   </div>
   <div class="tabs" id="governanceTabs">
-    <button class="tab active" data-gov-tab="users">Users &amp; Roles</button>
+    <button class="tab active" data-gov-tab="users" data-roles="admin">Users &amp; Roles</button>
     <button class="tab" data-gov-tab="access">Access Review (RBAC)</button>
     <button class="tab" data-gov-tab="audit">Compliance Audit Log</button>
   </div>
         
         <!-- PANE 1: USERS & ROLES -->
-        <div id="gov-users" class="gov-pane">
+        <div id="gov-users" class="gov-pane" data-roles="admin">
           <!-- PENDING REGISTRATIONS APPROVAL PANEL -->
-          <section class="panel" style="margin-bottom:14px;border-color:var(--amber-border)" id="adminGovPendingSection">
+          <section class="panel" style="margin-bottom:14px;border-color:var(--amber-border)" id="adminGovPendingSection" data-roles="admin">
             <div class="panel-head">
               <div><h2 style="color:var(--amber)">Permohonan Registrasi Tertunda (Persetujuan Admin)</h2><p>Pengguna baru wajib disetujui Admin sebelum dapat mengakses peran operasional.</p></div>
               <span class="tag amber" id="govPendingBadge">0 Menunggu</span>
