@@ -21,12 +21,16 @@ from backend.fraud.processor import (
     _fill_reference_features,
     execute_fraud_pipeline,
     validate_single_frame,
+    validate_frame_relations,
 )
+from backend.fraud.detector import FraudDetector
+from backend.services.training_data import add_history_features
 
 
 class _FakeCursor:
     def __init__(self):
         self.query = ""
+        self.transaction_rows = []
 
     def __enter__(self):
         return self
@@ -39,8 +43,9 @@ class _FakeCursor:
         _ = _params
         self.query = query.lower()
 
-    def executemany(self, _query, _rows):
-        _ = (_query, _rows)
+    def executemany(self, query, rows):
+        if "INSERT INTO transactions" in query:
+            self.transaction_rows = list(rows)
 
     def fetchall(self):
         if "from accounts" in self.query:
@@ -143,6 +148,92 @@ class FraudProcessorFeatureTests(unittest.TestCase):
 
         self.assertTrue(result["ok"], result["errors"])
 
+    def test_configured_rules_honor_active_state_thresholds_and_device_flags(self):
+        tx = {
+            "amount_idr": 150_000_000,
+            "device_is_emulator_flag": "true",
+            "device_seen_before_tx": 1,
+            "prior_tx_count_1h": 5,
+            "counterparty_country": "ID",
+        }
+        rules = [
+            {
+                "rule_id": "AMOUNT",
+                "rule_name": "High amount",
+                "condition_type": "AMOUNT_GE",
+                "threshold_value": 100_000_000,
+                "score_boost": 0.3,
+            },
+            {
+                "rule_id": "DEVICE",
+                "rule_name": "Emulator",
+                "condition_type": "DEVICE_FLAG",
+                "parameters_json": '{"flags":["device_is_emulator_flag"]}',
+                "score_boost": 0.4,
+            },
+            {
+                "rule_id": "VELOCITY",
+                "rule_name": "Velocity",
+                "condition_type": "PRIOR_TX_COUNT_1H_GE",
+                "threshold_value": 5,
+                "score_boost": 0.25,
+            },
+            {
+                "rule_id": "COUNTRY",
+                "rule_name": "Configured country",
+                "condition_type": "COUNTRY_IN",
+                "parameters_json": '{"countries":["ID"]}',
+                "score_boost": 0.2,
+            },
+        ]
+
+        triggered, boost = FraudDetector.evaluate_configured_rules(tx, rules)
+
+        self.assertEqual(len(triggered), 4)
+        self.assertEqual(boost, 0.4)
+
+    def test_frame_relations_report_missing_uploaded_reference_ids(self):
+        frames = {
+            "transaction": pd.DataFrame({
+                "transaction_id": ["TX-1"],
+                "account_id": ["ACC-MISSING"],
+            }),
+            "account": pd.DataFrame({
+                "account_id": ["ACC-1"],
+                "customer_id": ["CUS-1"],
+            }),
+        }
+
+        result = validate_frame_relations(frames)
+
+        self.assertFalse(result["overall_valid"])
+        self.assertEqual(result["checks"][0]["unmatched_count"], 1)
+        self.assertEqual(result["checks"][0]["unmatched_examples"], ["ACC-MISSING"])
+
+    def test_history_features_count_only_prior_transactions(self):
+        frame = pd.DataFrame([
+            {
+                "transaction_id": "TX-1",
+                "account_id": "ACC-1",
+                "_tx_time": pd.Timestamp("2026-01-01 10:00:00"),
+                "amount_idr": 100,
+                "direction": "OUT",
+            },
+            {
+                "transaction_id": "TX-2",
+                "account_id": "ACC-1",
+                "_tx_time": pd.Timestamp("2026-01-01 10:30:00"),
+                "amount_idr": 200,
+                "direction": "IN",
+            },
+        ])
+
+        result = add_history_features(frame)
+
+        second = result.loc[result["transaction_id"] == "TX-2"].iloc[0]
+        self.assertEqual(second["prior_tx_count_1h"], 1)
+        self.assertEqual(second["prior_amount_idr_1h"], 100)
+
     def test_empty_uploaded_transactions_do_not_fall_back_to_aml_database(self):
         with patch("backend.fraud.processor.fetch_latest_aml_transactions") as fetch:
             result = execute_fraud_pipeline({"transaction": pd.DataFrame()})
@@ -155,17 +246,22 @@ class FraudProcessorFeatureTests(unittest.TestCase):
         frame = pd.DataFrame({
             "TRANSACTION_ID": ["TX-1"],
             "ACCOUNT_ID": ["ACC-1"],
+            "MERCHANT_ID": ["MER-1"],
+            "DEVICE_ID": ["DEV-1"],
+            "COUNTERPARTY_ID": ["CP-1"],
             "CREATED_AT": ["2026-11-30T12:00:00Z"],
             "AMOUNT": [125000],
         })
 
-        with patch("backend.fraud.processor.get_raw_connection", return_value=_FakeConnection()):
+        connection = _FakeConnection()
+        with patch("backend.fraud.processor.get_raw_connection", return_value=connection):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 result = execute_fraud_pipeline({"transaction": frame})
 
         self.assertTrue(result["ok"], result.get("error"))
         self.assertEqual(result["total_transactions"], 1)
+        self.assertEqual(connection._cursor.transaction_rows[0][2:5], ("CP-1", "MER-1", "DEV-1"))
 
     def test_saved_model_scores_one_canonical_feature_row(self):
         with warnings.catch_warnings():
