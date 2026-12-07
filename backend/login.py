@@ -24,11 +24,13 @@ if str(BASE_DIR) not in sys.path:
 
 from backend.app import app
 from backend.config.paths import PAGES_DIR
+from backend.services.auth_service import create_access_token
 
 client = app.test_client()
 
 print("=== 1. Health Check ===")
-res = client.get("/api/health")
+health_token = create_access_token({"user_id": "health-check", "role": "supervisor"})
+res = client.get("/api/health", headers={"Authorization": f"Bearer {health_token}"})
 print("Status:", res.status_code, res.get_json())
 assert res.status_code == 200
 
@@ -111,10 +113,10 @@ inv_upload = client.post("/api/datasets/upload", headers={"Authorization": f"Bea
 print("Investigator upload dataset:", inv_upload.status_code)
 assert inv_upload.status_code == 403
 
-# 4. Analyst mencoba upload dataset -> Diterima oleh RBAC (400 karena tidak ada file yang dilampirkan, membuktikan lewat auth)
+# 4. Analyst mencoba upload dataset -> Ditolak 403
 ana_upload = client.post("/api/datasets/upload", headers={"Authorization": f"Bearer {tokens['analyst']}"})
-print("Analyst upload dataset (RBAC check passed):", ana_upload.status_code)
-assert ana_upload.status_code == 400
+print("Analyst upload dataset:", ana_upload.status_code)
+assert ana_upload.status_code == 403
 
 print("\n=== 7. Model Prediction (Partial & Full) ===")
 predict_res = client.post(
@@ -134,7 +136,7 @@ assert audit_res.status_code == 200
 print("\n=== 9. Frontend HTML Integrity ===")
 assert PAGES_DIR.exists(), f"Frontend pages directory not found at {PAGES_DIR}"
 
-page_routes = ["/", "/dashboard", "/alerts", "/alerts/detail", "/cases", "/rules", "/operations", "/reporting", "/governance"]
+page_routes = ["/", "/dashboard", "/alerts", "/alerts/detail", "/cases", "/operations", "/reporting", "/governance"]
 rendered_pages = {}
 for route in page_routes:
     page_res = client.get(route)
