@@ -197,6 +197,30 @@ const API = {
   async getLatestTransactionGraph() {
     return this.postJson('/api/monitoring/graph', { latest: true });
   },
+  async getMonitoringRules() {
+    return this.getJson('/api/monitoring/rules');
+  },
+  async updateMonitoringRule(ruleId, changes) {
+    const res = await this.fetch(`/api/monitoring/rules/${encodeURIComponent(ruleId)}`, {
+      method: 'PUT',
+      body: changes
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (!res.ok) throw data;
+    return data;
+  },
+  async getEntityRisk(entityType, limit = 100) {
+    return this.getJson(`/api/monitoring/entity-risk?entity_type=${encodeURIComponent(entityType)}&limit=${limit}`);
+  },
+  async getMonitoringStatus() {
+    return this.getJson('/api/monitoring/status');
+  },
+  async getAmlModelMetrics() {
+    return this.getJson('/api/model-metrics');
+  },
+  async getFraudModelMetrics() {
+    return this.getJson('/api/fraud-metrics');
+  },
   async generateDummy() {
     return this.postJson('/api/dummy/generate', {});
   },
