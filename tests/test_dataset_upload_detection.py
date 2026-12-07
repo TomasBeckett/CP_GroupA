@@ -50,6 +50,24 @@ class DatasetUploadDetectionTests(unittest.TestCase):
         self.assertEqual(payload["pipeline_mode"], "INCOMPLETE")
         self.assertTrue(payload["detected_files"][0]["missing_columns"])
 
+    def test_detect_rejects_transaction_account_reference_mismatch(self):
+        response = self.client.post(
+            "/api/datasets/detect",
+            data={
+                "files": [
+                    (BytesIO(b"transaction_id,account_id,amount_idr,value_datetime_utc\nTX-1,ACC-MISSING,100,2026-01-01\n"), "transactions.csv"),
+                    (BytesIO(b"account_id,customer_id\nACC-1,CUS-1\n"), "accounts.csv"),
+                ],
+            },
+            content_type="multipart/form-data",
+        )
+
+        payload = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(payload["can_execute"])
+        self.assertFalse(payload["relational_summary"]["overall_valid"])
+        self.assertIn("ACC-MISSING", payload["validation_reason"])
+
     def test_uploads_fcip_sample_through_aml_endpoint(self):
         sample_path = PROJECT_ROOT / "database" / "dataset" / "sample" / "FCIP_TEST_UPLOAD_5.csv"
         stats = {"total_rows": 5, "predicted_suspicious": 1, "high_risk": 1}
