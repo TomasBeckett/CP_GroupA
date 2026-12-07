@@ -110,6 +110,7 @@ def train_aml_model(max_rows: int | None = 100000):
     )
 
     overfitting_gap = abs(auc_train - auc_test)
+    false_positive_rate = float(cm[0, 1] / cm[0].sum()) if cm[0].sum() else 0.0
     print("\nHASIL EVALUASI AML RANDOM FOREST:")
     print(f"- Train ROC-AUC: {auc_train:.4f} | Test ROC-AUC: {auc_test:.4f} (Gap: {overfitting_gap:.4f})")
     print(f"- Precision NORMAL: {report['NORMAL']['precision']:.4f} | Recall NORMAL: {report['NORMAL']['recall']:.4f}")
@@ -138,6 +139,7 @@ def train_aml_model(max_rows: int | None = 100000):
         "overfitting_generalization_gap": round(overfitting_gap, 4),
         "precision_normal": round(report["NORMAL"]["precision"], 4),
         "recall_normal": round(report["NORMAL"]["recall"], 4),
+        "false_positive_rate_normal": round(false_positive_rate, 4),
         "f1_normal": round(report["NORMAL"]["f1-score"], 4),
         "precision_suspicious": round(report["SUSPICIOUS"]["precision"], 4),
         "recall_suspicious": round(report["SUSPICIOUS"]["recall"], 4),
@@ -159,7 +161,7 @@ def train_aml_model(max_rows: int | None = 100000):
     report_md = f"""# Laporan Evaluasi Model AML (Random Forest)
 
 ## 1. Ringkasan Eksekutif
-Model AML (*Anti-Money Laundering*) telah dilatih ulang menggunakan algoritma **Supervised Random Forest Classifier** dengan regularisasi parameter untuk mencegah *overfitting* dan menekan tingkat *False Positive* pada transaksi nasabah normal. Model dievaluasi menggunakan pemisahan kronologis (*chronological split*) untuk menjamin tidak adanya kebocoran data (*data leakage*).
+Model AML (*Anti-Money Laundering*) menggunakan **Supervised Random Forest Classifier**. Evaluasi di bawah memakai pemisahan kronologis 80/20 pada data sintetis; hasilnya adalah benchmark, bukan bukti performa pada data produksi.
 
 ## 2. Spesifikasi Model & Hyperparameter
 - **Algoritma:** `sklearn.ensemble.RandomForestClassifier`
@@ -171,11 +173,11 @@ Model AML (*Anti-Money Laundering*) telah dilatih ulang menggunakan algoritma **
 - **Class Weight:** `balanced`
 - **Pemisahan Data:** 80% Transaksi Awal (*Train*) / 20% Transaksi Akhir (*Test*)
 
-## 3. Verifikasi Overfitting (Train vs Test Gap)
+## 3. Train vs Test Gap
 | Metrik Evaluasi | Data Latih (Train) | Data Uji (Test) | Selisih (Gap) | Status Generalisasi |
 |---|---:|---:|---:|:---:|
-| **ROC-AUC** | **{auc_train:.4f}** | **{auc_test:.4f}** | **{overfitting_gap:.4f}** | **Sangat Baik ($< 0.05$)** |
-| **F1-Score (SUSPICIOUS)** | **{f1_train:.4f}** | **{f1_test:.4f}** | **{abs(f1_train - f1_test):.4f}** | **Sangat Baik** |
+| **ROC-AUC** | **{auc_train:.4f}** | **{auc_test:.4f}** | **{overfitting_gap:.4f}** | Perlu pemantauan |
+| **F1-Score (SUSPICIOUS)** | **{f1_train:.4f}** | **{f1_test:.4f}** | **{abs(f1_train - f1_test):.4f}** | Perlu pemantauan |
 
 ## 4. Evaluasi Kinerja per Kelas (Held-out Test)
 | Kelas Transaksi | Precision | Recall | F1-Score | Support (Baris Uji) |
@@ -183,6 +185,8 @@ Model AML (*Anti-Money Laundering*) telah dilatih ulang menggunakan algoritma **
 | **NORMAL** | **{report['NORMAL']['precision']:.4f}** | **{report['NORMAL']['recall']:.4f}** | **{report['NORMAL']['f1-score']:.4f}** | {int(report['NORMAL']['support']):,} |
 | **SUSPICIOUS** | **{report['SUSPICIOUS']['precision']:.4f}** | **{report['SUSPICIOUS']['recall']:.4f}** | **{report['SUSPICIOUS']['f1-score']:.4f}** | {int(report['SUSPICIOUS']['support']):,} |
 | **Akurasi Global** | - | - | **{report['accuracy']:.4f}** | {len(test):,} |
+
+False-positive rate pada baris aktual NORMAL adalah **{false_positive_rate:.4f}** (FP / seluruh NORMAL). Precision SUSPICIOUS yang rendah berarti banyak transaksi yang ditandai ternyata NORMAL; recall yang lebih tinggi tidak menghilangkan beban investigasi tersebut.
 
 ## 5. Confusion Matrix (Held-out Test)
 | Aktual / Prediksi | Prediksi NORMAL | Prediksi SUSPICIOUS |
