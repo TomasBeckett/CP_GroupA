@@ -19,15 +19,17 @@ Seluruh dataset dikelompokkan secara terstruktur berdasarkan domain fungsionalny
    - `FCIP_E04_Account_Wallet_FINAL_15000.csv`: Data 15.000 akun e-wallet & rekening perbankan terhubung.
 
 4. **`transaction/`**:
-   - `FCIP_Transaction_350000_FK_FIXED.csv`: Dataset utama berisi 350.000 transaksi berlabel dengan relasi foreign key valid.
-   - `fcip_scored_transactions.csv`: Transaksi yang telah diprediksi oleh pipeline Random Forest dan siap dirender oleh dashboard.
-   - `dummy_transactions_siap_upload.csv`: Data uji untuk simulasi alur unggah batch.
-   - `staging_uploads/`: Direktori penyimpanan sementara untuk file transaksi yang diunggah analis.
+   - Dataset unggahan contoh tersedia di `sample/`; `staging_uploads/` dipakai untuk file sementara.
+   - `fcip_scored_transactions.csv` dibuat oleh proses upload/scoring; file hasil ini tidak disertakan sebagai data awal.
 
-5. **`aml/`**:
-   - `FCIP_AML_SAMPLED_22500.csv`: Sampel representatif 22.500 data AML seimbang.
-   - `FCIP_AML_SAMPLING_SUMMARY.csv`: Ringkasan metrik sampling AML.
-   - `AML_RANDOM_FOREST_TEST_PREDICTIONS.csv`: Hasil prediksi uji evaluasi model AML.
+5. **`aml/`**: Lokasi dataset AML opsional untuk training/evaluasi ulang; data tersebut tidak disertakan di workspace ini.
+
+6. **`fraud/`**:
+   - `FCIP_Fraud_Synthetic_Training.csv`: 100.000 transaksi sintetis berlabel untuk melatih dan menguji pipeline Fraud. Akun, merchant, dan nasabah memakai referensi sintetis yang tersedia; skenario perangkat baru juga menyertakan ID perangkat yang sengaja belum ada di referensi.
+   - Buat ulang dengan `python -m backend.fraud.generate_training_data --rows 100000 --seed 42`.
+   - Metrik dari dataset ini hanya benchmark internal untuk pola buatan; bukan bukti performa atas fraud nyata.
+
+Pipeline training tetap memilih `FCIP_Transaction_350000_FK_FIXED.csv` bila file asli tersedia. Jika tidak ada, loader memakai dataset sintetis di atas.
 
 ---
 
@@ -40,6 +42,11 @@ Seluruh dataset dikelompokkan secara terstruktur berdasarkan domain fungsionalny
   - `investigations`: Manajemen investigasi kasus kejahatan keuangan.
   - `audit_logs`: Catatan riwayat aktivitas keamanan yang tidak dapat diubah (immutable).
   - `upload_batches`: Riwayat metadata unggahan file transaksi.
+- **`migrations/002_screening_entities.sql`**: Migrasi aditif untuk database yang sudah memakai skema awal.
+  - Membuat `screening_entities`, daftar watchlist PEP/sanksi yang dikelola operator; tabel kosong sampai sumber resmi dimasukkan.
+
+Skema utama untuk inisialisasi database berada di `schema.sql`. Setelah perubahan skema, jalankan `python database/init_database.py` pada database deployment sebelum memakai endpoint screening.
+Untuk database yang sudah berisi data, terapkan migrasi tambahan secara berurutan dari `migrations/002_screening_entities.sql`.
 
 - **`seeds/`**:
   - `import_reference_data.py`: Skrip impor data nasabah, rekening, dan perangkat ke MariaDB.
