@@ -288,64 +288,24 @@ async function loadAmlDashboard(uploadId) {
   }
 }
 
-async function loadAdminDashboardWidgets() {
-  try {
-    const res = await API.getAdminUsers();
-    if (res && res.users) {
-      const users = res.users;
-      const pending = users.filter(u => u.status === 'pending');
-      const body = $('#adminPendingTableBody');
-      if (body) {
-        if (pending.length === 0) {
-          body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:14px">Tidak ada permohonan akun tertunda.</td></tr>';
-        } else {
-          body.innerHTML = pending.map(u => `
-            <tr>
-              <td><strong>${escapeHtml(u.full_name || u.name)}</strong><br><small style="color:var(--text-muted)">${escapeHtml(u.email)}</small></td>
-              <td><span class="tag amber">${escapeHtml((u.requested_role || u.role).toUpperCase())}</span></td>
-              <td>${escapeHtml(u.created_at || 'Baru')}</td>
-              <td><button class="btn small" onclick="quickApprove('${u.id}', '${u.requested_role || 'analyst'}')">Setujui</button></td>
-            </tr>
-          `).join('');
-        }
-      }
-    }
-
-    const auditRes = await API.getAuditLogs();
-    if (auditRes && auditRes.logs) {
-      const logs = auditRes.logs;
-      const body = $('#adminRecentAuditBody');
-      if (body) {
-        body.innerHTML = logs.slice(0, 5).map(l => `
-          <tr>
-            <td class="nowrap">${escapeHtml(l.created_at || l.time || '—')}</td>
-            <td>${escapeHtml(l.user_email || l.actor || 'System')}</td>
-            <td>${escapeHtml(l.action || l.event || '—')}</td>
-            <td><span class="status closed">${escapeHtml(l.status || 'Success')}</span></td>
-          </tr>
-        `).join('');
-      }
-
-      const auditorBody = $('#auditorLogBody');
-      if (auditorBody) {
-        auditorBody.innerHTML = logs.slice(0, 8).map(l => `
-          <tr>
-            <td class="nowrap">${escapeHtml(l.created_at || l.time || '—')}</td>
-            <td>${escapeHtml(l.user_email || l.actor || 'System')}</td>
-            <td>${escapeHtml(l.action || l.event || '—')}</td>
-            <td>${escapeHtml(l.target || l.target_type || '—')}</td>
-            <td><span class="status closed">${escapeHtml(l.status || 'Verified')}</span></td>
-          </tr>
-        `).join('');
-      }
-    }
-  } catch(err) {
-    // Silent fail for non-admins
-  }
-}
-
 let isDashboardInitializing = false;
 let dashboardClockTimer = null;
+
+function updateRoleScopeNotice() {
+  const notice = $('#roleScopeNotice');
+  if (!notice) return;
+  const role = window.FCIP_GLOBAL?.getCurrentRoleKey?.()
+    || document.documentElement.getAttribute('data-fcip-role')
+    || 'analyst';
+  const scopes = {
+    admin: 'Admin: akses penuh ke seluruh modul dan manajemen pengguna.',
+    supervisor: 'Supervisor: mengelola alert, kasus termasuk eskalasi, Data Operations, dan Reporting. Governance hanya untuk Admin.',
+    investigator: 'Investigator: mengelola alert dan kasus non-escalated, serta Reporting. Screening dan graph bersifat read-only.',
+    analyst: 'Analyst: melihat dashboard dan mengelola Alert Queue. Case Management, Reporting, Data Operations, dan Governance tidak tersedia.',
+    auditor: 'Auditor: akses read-only lintas modul dan audit log; perubahan data, penugasan, eskalasi, dan upload tidak diizinkan.'
+  };
+  notice.textContent = scopes[role] || scopes.analyst;
+}
 
 // Master Dashboard Initialization
 async function initDashboard() {
@@ -354,6 +314,7 @@ async function initDashboard() {
 
   try {
     updateUserInfoHeader();
+    updateRoleScopeNotice();
     updateLiveClock();
     if (!dashboardClockTimer) {
       dashboardClockTimer = setInterval(updateLiveClock, 1000);
@@ -383,8 +344,7 @@ async function initDashboard() {
     // Load initial Fraud & AML data in parallel
     await Promise.all([
       loadFraudDashboard(fraudId),
-      loadAmlDashboard(amlId),
-      loadAdminDashboardWidgets()
+      loadAmlDashboard(amlId)
     ]);
   } finally {
     isDashboardInitializing = false;
