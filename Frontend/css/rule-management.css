@@ -1,1 +1,9 @@
-/* Modular stylesheet reserved for page-specific overrides if needed */
+#view-rules [hidden] {
+  display: none !important;
+}
+
+#view-rules .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
