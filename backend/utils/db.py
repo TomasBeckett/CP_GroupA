@@ -8,7 +8,7 @@ import pymysql
 import pymysql.cursors
 
 from backend.config.settings import (
-    DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
+    DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSL
 )
 
 
@@ -23,6 +23,8 @@ def get_raw_connection(include_db: bool = True) -> pymysql.Connection:
         charset="utf8mb4",
         cursorclass=pymysql.cursors.DictCursor,
         autocommit=False,
+        ssl_verify_cert=DB_SSL,
+        ssl_verify_identity=DB_SSL,
     )
 
 
