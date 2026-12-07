@@ -51,13 +51,13 @@ class MonitoringRouteTests(unittest.TestCase):
         token = create_access_token({"user_id": "test-user", "email": "test@fcip.id", "role": role})
         return {"Authorization": f"Bearer {token}"}
 
-    def test_rules_page_exposes_monitoring_controls_and_navigation(self):
+    def test_rules_page_is_removed_but_monitoring_api_remains(self):
         response = self.client.get("/rules")
+        dashboard = self.client.get("/dashboard")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b'data-view="rules"', response.data)
-        self.assertIn(b'id="screeningEntityForm"', response.data)
-        self.assertIn(b'id="graphLatestButton"', response.data)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertNotIn(b'href="/rules"', dashboard.data)
 
     def test_entity_resolution_endpoint_requires_auth_and_never_auto_merges(self):
         body = {
