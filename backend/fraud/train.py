@@ -21,7 +21,11 @@ from sklearn.metrics import average_precision_score, classification_report, conf
 
 from backend.config.paths import FRAUD_MODELS_DIR, PROJECT_ROOT as CONFIG_ROOT
 from backend.fraud.isolation_forest import FRAUD_FEATURES, FraudIsolationForest
-from backend.services.training_data import load_and_enrich_data
+from backend.services.training_data import (
+    SYNTHETIC_TRAINING_FILE,
+    get_training_transaction_path,
+    load_and_enrich_data,
+)
 
 
 def train_fraud_model(max_rows: int | None = 100000):
@@ -33,6 +37,9 @@ def train_fraud_model(max_rows: int | None = 100000):
     print("MEMULAI PELATIHAN MODEL FRAUD ISOLATION FOREST (UNSUPERVISED)")
     print("=" * 70)
 
+    dataset_path = get_training_transaction_path()
+    dataset_source = dataset_path.relative_to(CONFIG_ROOT).as_posix()
+    dataset_is_synthetic = dataset_path.name == SYNTHETIC_TRAINING_FILE
     df = load_and_enrich_data(max_rows=max_rows)
     print(f"Total baris dimuat: {len(df):,}")
     print(f"Rentang waktu: {df['_tx_time'].min()} s/d {df['_tx_time'].max()}")
@@ -67,6 +74,7 @@ def train_fraud_model(max_rows: int | None = 100000):
     pr_auc = float(average_precision_score(test_target, test_scores))
 
     cm = confusion_matrix(test_target, test_preds, labels=[0, 1])
+    false_positive_rate = float(cm[0, 1] / cm[0].sum()) if cm[0].sum() else 0.0
     report = classification_report(
         test_target, test_preds, target_names=["NORMAL", "SUSPICIOUS"], output_dict=True, zero_division=0
     )
@@ -90,7 +98,12 @@ def train_fraud_model(max_rows: int | None = 100000):
     metrics = {
         "model_name": "FraudIsolationForest",
         "algorithm": "IsolationForest (Unsupervised Anomaly Detection)",
-        "dataset_source": "FCIP_Transaction_350000_FK_FIXED.csv (Relational Join)",
+        "dataset_source": dataset_source,
+        "dataset_is_synthetic": dataset_is_synthetic,
+        "train_suspicious_labels": int(
+            (train_df["scenario_label"].astype(str).str.upper() == "SUSPICIOUS").sum()
+        ),
+        "test_suspicious_labels": int(test_target.sum()),
         "feature_count": len(FRAUD_FEATURES),
         "train_rows": len(train_df),
         "test_rows": len(test_df),
@@ -105,9 +118,10 @@ def train_fraud_model(max_rows: int | None = 100000):
         "precision_normal": round(report["NORMAL"]["precision"], 4),
         "recall_normal": round(report["NORMAL"]["recall"], 4),
         "f1_normal": round(report["NORMAL"]["f1-score"], 4),
+        "false_positive_rate_normal": round(false_positive_rate, 4),
         "confusion_matrix": cm.tolist(),
         "pattern_detection_rates": pattern_breakdown,
-        "calibration": "Logistic Sigmoid on decision_function (slope=12.0)",
+        "score_mapping": "Logistic sigmoid on decision_function (slope=12.0); not probability calibration",
     }
 
     p_primary = FRAUD_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline.joblib"
@@ -119,28 +133,44 @@ def train_fraud_model(max_rows: int | None = 100000):
     m_primary.write_text(m_json, encoding="utf-8")
     print(f"\nMetrik tersimpan di:\n- {m_primary}")
 
+    benchmark_note = (
+        "Dataset transaksi dan label benchmark dibuat secara sintetis. Metrik ini hanya "
+        "memeriksa pola sintetis yang sengaja disisipkan, bukan kemampuan mendeteksi fraud nyata."
+        if dataset_is_synthetic
+        else "Pastikan label dan sumber dataset telah diverifikasi sebelum memakai metrik ini."
+    )
     report_md = f"""# Laporan Evaluasi Model Fraud Detection (Isolation Forest)
 
-## 1. Ringkasan Eksekutif
-Model Fraud Detection dilatih menggunakan paradigma **Unsupervised Anomaly Detection** berbasis **Isolation Forest** tanpa mengandalkan label historis.
+## Ringkasan dan batas penggunaan
+{benchmark_note} Jangan gunakan hasil ini sebagai bukti performa produksi. Skor sigmoid adalah skor risiko hasil transformasi, bukan probabilitas fraud yang telah dikalibrasi.
 
-## 2. Spesifikasi Model
-- **Algoritma:** `sklearn.ensemble.IsolationForest`
-- **Fitur Input:** 46 Fitur Relasional (20 Fitur Numerik & 26 Fitur Kategorikal)
-- **Estimators:** 200 trees
-- **Contamination:** 0.05
-- **Data Latih (*Train*):** {len(train_df):,} transaksi
-- **Data Uji (*Held-out Test*):** {len(test_df):,} transaksi
+## Spesifikasi
+- **Algoritma:** `sklearn.ensemble.IsolationForest` dengan 200 estimator.
+- **Fitur:** {len(FRAUD_FEATURES)} fitur relasional; contamination parameter 0.05.
+- **Sumber data:** `{dataset_source}`.
+- **Data train/test:** {len(train_df):,} / {len(test_df):,} transaksi (pemisahan kronologis).
+- **Periode test:** {test_df['_tx_time'].min()} s/d {test_df['_tx_time'].max()}.
+- **Ambang prediksi:** skor risiko >= 0.50.
 
-## 3. Hasil Evaluasi terhadap Pola Uji (Held-out Test)
-| Metrik Evaluasi | Nilai Benchmark |
+## Hasil held-out test
+| Metrik | Nilai |
 |---|---:|
-| **ROC-AUC (vs Anomaly Ground Truth)** | **{auc:.4f}** |
-| **Average Precision (PR-AUC)** | **{pr_auc:.4f}** |
-| **Precision (NORMAL)** | **{report['NORMAL']['precision']:.4f}** |
-| **Recall (NORMAL)** | **{report['NORMAL']['recall']:.4f}** |
-| **Precision (SUSPICIOUS)** | **{report['SUSPICIOUS']['precision']:.4f}** |
-| **Recall (SUSPICIOUS)** | **{report['SUSPICIOUS']['recall']:.4f}** |
+| ROC-AUC | {auc:.4f} |
+| Average Precision (PR-AUC) | {pr_auc:.4f} |
+| Precision SUSPICIOUS | {report['SUSPICIOUS']['precision']:.4f} |
+| Recall SUSPICIOUS | {report['SUSPICIOUS']['recall']:.4f} |
+| F1 SUSPICIOUS | {report['SUSPICIOUS']['f1-score']:.4f} |
+| False-positive rate NORMAL | {false_positive_rate:.4f} |
+
+Confusion matrix (baris aktual NORMAL/SUSPICIOUS, kolom prediksi NORMAL/SUSPICIOUS):
+
+| Aktual / Prediksi | NORMAL | SUSPICIOUS |
+|---|---:|---:|
+| NORMAL | {cm[0, 0]:,} | {cm[0, 1]:,} |
+| SUSPICIOUS | {cm[1, 0]:,} | {cm[1, 1]:,} |
+
+## Kesimpulan
+Jangan gunakan skor model ini sebagai keputusan otomatis atau klaim probabilitas. Pertahankan tinjauan analis, bandingkan dengan aturan eksplisit, dan latih/evaluasi ulang menggunakan dataset fraud berlabel yang representatif sebelum menyatakan peningkatan kinerja.
 """
     (CONFIG_ROOT / "FRAUD_ISOLATION_FOREST_REPORT.md").write_text(report_md, encoding="utf-8")
     docs_dir = CONFIG_ROOT / "docs" / "documentation"
