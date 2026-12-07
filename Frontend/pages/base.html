@@ -38,11 +38,11 @@
           document.documentElement.setAttribute('data-fcip-role', role);
 
           var roleAllowed = {
-            admin: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1, governance: 1 },
-            analyst: { dashboard: 1, alerts: 1, rules: 1 },
-            investigator: { dashboard: 1, alerts: 1, rules: 1, cases: 1, reporting: 1 },
-            supervisor: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1 },
-            auditor: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1, governance: 1 }
+            admin: { dashboard: 1, alerts: 1, cases: 1, operations: 1, reporting: 1, governance: 1 },
+            analyst: { dashboard: 1, alerts: 1 },
+            investigator: { dashboard: 1, alerts: 1, cases: 1, reporting: 1 },
+            supervisor: { dashboard: 1, alerts: 1, cases: 1, operations: 1, reporting: 1 },
+            auditor: { dashboard: 1, alerts: 1, cases: 1, operations: 1, reporting: 1, governance: 1 }
           };
           var path = String(window.location.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
           var currentView = (
@@ -57,9 +57,7 @@
             path === '/reporting'
           ) ? 'reporting' : (
             path === '/governance'
-          ) ? 'governance' : (
-            path === '/rules'
-          ) ? 'rules' : '';
+          ) ? 'governance' : '';
           if (currentView && role !== 'admin' && !(roleAllowed[role] && roleAllowed[role][currentView])) {
             window.location.replace('/dashboard');
           }
@@ -230,9 +228,6 @@
       </a>
       <a class="nav-item {% if active_page == 'cases' %}active{% endif %}" href="/cases" data-view="cases" data-roles="admin,investigator,supervisor,auditor">
         <span class="nav-icon">◫</span>Case Management<span class="nav-count">8</span>
-      </a>
-      <a class="nav-item {% if active_page == 'rules' %}active{% endif %}" href="/rules" data-view="rules" data-roles="admin,analyst,investigator,supervisor,auditor">
-        <span class="nav-icon">◇</span>Rule Management
       </a>
       <a class="nav-item {% if active_page == 'operations' %}active{% endif %}" href="/operations" data-view="operations" data-roles="admin,supervisor,auditor">
         <span class="nav-icon">⌘</span>Data Operations
