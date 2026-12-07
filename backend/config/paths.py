@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os
+import shutil
 from pathlib import Path
 
 # Base Paths
@@ -78,6 +79,23 @@ if not METRICS_PATH.exists():
 SCORED_PATH = TRANSACTION_DIR / "fcip_scored_transactions.csv"
 if not SCORED_PATH.exists():
     SCORED_PATH = PROJECT_ROOT / "data" / "fcip_scored_transactions.csv"
+
+# Vercel Serverless Functions mount PROJECT_ROOT read-only; redirect writable files to /tmp
+if os.getenv("VERCEL"):
+    _BUNDLED_REGISTRY_PATH = REGISTRY_PATH
+    _BUNDLED_SCORED_PATH = SCORED_PATH
+    _TMP_ROOT = Path("/tmp/fcip")
+    STAGING_DIR = _TMP_ROOT / "staging_uploads"
+    REGISTRY_PATH = STAGING_DIR / "dataset_registry.json"
+    SCORED_PATH = _TMP_ROOT / "fcip_scored_transactions.csv"
+    try:
+        STAGING_DIR.mkdir(parents=True, exist_ok=True)
+        if not REGISTRY_PATH.exists() and _BUNDLED_REGISTRY_PATH.exists():
+            shutil.copy2(_BUNDLED_REGISTRY_PATH, REGISTRY_PATH)
+        if not SCORED_PATH.exists() and _BUNDLED_SCORED_PATH.exists():
+            shutil.copy2(_BUNDLED_SCORED_PATH, SCORED_PATH)
+    except OSError:
+        pass
 
 # Dataset file locations
 TX_FILE = TRANSACTION_DIR / "FCIP_Transaction_350000_FK_FIXED.csv"

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import csv
 from io import StringIO
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import uuid
 from flask import Blueprint, jsonify, request, send_from_directory, render_template, Response
@@ -88,6 +88,47 @@ def serve_assets(filename):
 @dashboard_bp.get("/Assets/<path:filename>")
 def serve_root_assets(filename):
     return send_from_directory(ASSETS_DIR, filename)
+
+
+@dashboard_bp.get("/api/workspace/badges")
+def api_workspace_badges():
+    """Returns live sidebar badge counts (alert accounts, active cases, pending users)."""
+    alert_accounts = 0
+    active_cases = 0
+    pending_users = 0
+    current_usr = get_current_user()
+    is_admin = bool(current_usr and str(current_usr.get("role") or "").strip().lower() == "admin")
+
+    if not MYSQL_AVAILABLE:
+        return jsonify({
+            "ok": True,
+            "alert_accounts": 0,
+            "active_cases": 0,
+            "pending_users": 0,
+        })
+
+    try:
+        with get_db_cursor(commit=False) as cur:
+            cur.execute("SELECT COUNT(DISTINCT account_id) AS cnt FROM alerts WHERE UPPER(priority) = 'CRITICAL'")
+            alert_accounts = int((cur.fetchone() or {}).get("cnt") or 0)
+
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM investigations WHERE UPPER(COALESCE(status, 'OPEN')) NOT IN ('CLOSED', 'REJECTED')"
+            )
+            active_cases = int((cur.fetchone() or {}).get("cnt") or 0)
+
+            if is_admin:
+                cur.execute("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(COALESCE(status, '')) = 'pending'")
+                pending_users = int((cur.fetchone() or {}).get("cnt") or 0)
+
+        return jsonify({
+            "ok": True,
+            "alert_accounts": alert_accounts,
+            "active_cases": active_cases,
+            "pending_users": pending_users,
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Gagal memuat notifikasi workspace: {exc}"}), 500
 
 
 @dashboard_bp.get("/api/health")
@@ -200,7 +241,7 @@ def summary():
                         SUM(CASE WHEN UPPER(alert_type) = 'FRAUD' OR UPPER(detection_type) = 'FRAUD' THEN 1 ELSE 0 END) AS fraud_alerts,
                         SUM(CASE WHEN UPPER(alert_type) = 'AML' OR UPPER(detection_type) = 'AML' THEN 1 ELSE 0 END) AS aml_alerts,
                         SUM(CASE WHEN UPPER(alert_type) = 'AML' AND UPPER(status) NOT IN ('CLOSED', 'FALSE POSITIVE') THEN 1 ELSE 0 END) AS aml_open_alerts,
-                        SUM(CASE WHEN is_uploaded = 1 THEN 1 ELSE 0 END) AS uploaded_count
+                        SUM(CASE WHEN is_uploaded = TRUE THEN 1 ELSE 0 END) AS uploaded_count
                     FROM alerts
                     {alert_where}
                 """, alert_params)
@@ -538,9 +579,9 @@ def _alert_report_scope(scope, batch_id, alias="al"):
         conditions.append(risk_condition)
 
     if scope["window"] == "7d":
-        conditions.append(f"{alias}.created_at >= NOW() - INTERVAL 7 DAY")
+        conditions.append(f"{alias}.created_at >= NOW() - INTERVAL '7 days'")
     elif scope["window"] == "30d":
-        conditions.append(f"{alias}.created_at >= NOW() - INTERVAL 30 DAY")
+        conditions.append(f"{alias}.created_at >= NOW() - INTERVAL '30 days'")
     elif scope["window"] == "current_batch":
         if batch_id:
             conditions.append(f"{alias}.upload_batch_id = %s")
@@ -570,9 +611,9 @@ def _case_report_scope(scope, batch_id):
         conditions.append(risk_condition)
 
     if scope["window"] == "7d":
-        conditions.append("i.created_at >= NOW() - INTERVAL 7 DAY")
+        conditions.append("i.created_at >= NOW() - INTERVAL '7 days'")
     elif scope["window"] == "30d":
-        conditions.append("i.created_at >= NOW() - INTERVAL 30 DAY")
+        conditions.append("i.created_at >= NOW() - INTERVAL '30 days'")
     elif scope["window"] == "current_batch":
         if batch_id:
             conditions.append("al.upload_batch_id = %s")
@@ -633,9 +674,9 @@ def reporting_stats():
                 transaction_conditions = []
                 transaction_params = []
                 if scope["window"] == "7d":
-                    transaction_conditions.append("t.created_at >= NOW() - INTERVAL 7 DAY")
+                    transaction_conditions.append("t.created_at >= NOW() - INTERVAL '7 days'")
                 elif scope["window"] == "30d":
-                    transaction_conditions.append("t.created_at >= NOW() - INTERVAL 30 DAY")
+                    transaction_conditions.append("t.created_at >= NOW() - INTERVAL '30 days'")
                 elif scope["window"] == "current_batch":
                     if batch_id:
                         transaction_conditions.append("t.batch_id = %s")
@@ -895,9 +936,9 @@ def alerts():
                     where_clauses.append("upload_batch_id = %s")
                     params.append(upload_id)
                 elif batch == "latest":
-                    where_clauses.append("is_latest = 1")
+                    where_clauses.append("is_latest = TRUE")
                 elif batch == "uploaded":
-                    where_clauses.append("is_uploaded = 1")
+                    where_clauses.append("is_uploaded = TRUE")
                 else:
                     where_clauses.append("risk_score >= %s")
                     params.append(threshold * 100.0)
@@ -936,9 +977,9 @@ def alerts():
                     db_rows = cur.fetchall()
 
                 if db_rows:
-                    cur.execute("SELECT COUNT(*) AS cnt FROM alerts WHERE is_latest = 1")
+                    cur.execute("SELECT COUNT(*) AS cnt FROM alerts WHERE is_latest = TRUE")
                     lat_cnt = cur.fetchone()["cnt"]
-                    cur.execute("SELECT COUNT(*) AS cnt FROM alerts WHERE is_uploaded = 1")
+                    cur.execute("SELECT COUNT(*) AS cnt FROM alerts WHERE is_uploaded = TRUE")
                     up_cnt = cur.fetchone()["cnt"]
                     cur.execute("SELECT batch_id, dataset_name FROM upload_batches ORDER BY created_at DESC LIMIT 1")
                     lat_batch = cur.fetchone() or {}
@@ -1079,7 +1120,7 @@ def create_case_from_alert():
                 WHERE {" AND ".join(where_clauses)}
                 ORDER BY al.risk_score DESC, al.created_at DESC, al.alert_id DESC
                 LIMIT 1
-                FOR UPDATE
+                FOR UPDATE OF al
             """, params)
             alert = cur.fetchone()
             if not alert:
@@ -1144,6 +1185,29 @@ def create_case_from_alert():
         return jsonify({"ok": False, "error": f"Gagal membuat kasus: {exc}"}), 500
 
 
+def _normalize_case_record(c: dict) -> dict:
+    """Fills optional case columns (detection_type, priority) when absent from legacy schemas."""
+    for field in ("exposure", "risk_score"):
+        if field in c and c[field] is not None:
+            c[field] = float(c[field])
+    for field in ("created_at", "updated_at"):
+        if field in c and c[field] is not None and hasattr(c[field], "strftime"):
+            c[field] = c[field].strftime("%Y-%m-%d %H:%M:%S")
+    if not c.get("detection_type"):
+        ct = str(c.get("case_type") or "").upper()
+        if "FRAUD" in ct and "AML" in ct:
+            c["detection_type"] = "FRAUD & AML"
+        elif "FRAUD" in ct:
+            c["detection_type"] = "FRAUD"
+        elif "AML" in ct:
+            c["detection_type"] = "AML"
+        else:
+            c["detection_type"] = c.get("case_type") or "AML"
+    if not c.get("priority"):
+        c["priority"] = str(c.get("risk") or "MEDIUM").upper()
+    return c
+
+
 @dashboard_bp.get("/api/cases")
 def api_cases():
     """Retrieves list of active case investigations."""
@@ -1160,26 +1224,9 @@ def api_cases():
                 high_crit = 0
                 sla_at_risk = 0
                 for c in cases:
-                    for field in ("exposure", "risk_score"):
-                        if field in c and c[field] is not None:
-                            c[field] = float(c[field])
+                    _normalize_case_record(c)
                     if c.get("exposure") is not None:
                         total_exposure += float(c["exposure"])
-                    for field in ("created_at", "updated_at"):
-                        if field in c and c[field] is not None and hasattr(c[field], "strftime"):
-                            c[field] = c[field].strftime("%Y-%m-%d %H:%M:%S")
-                    if not c.get("detection_type"):
-                        ct = str(c.get("case_type") or "").upper()
-                        if "FRAUD" in ct and "AML" in ct:
-                            c["detection_type"] = "FRAUD & AML"
-                        elif "FRAUD" in ct:
-                            c["detection_type"] = "FRAUD"
-                        elif "AML" in ct:
-                            c["detection_type"] = "AML"
-                        else:
-                            c["detection_type"] = c.get("case_type") or "AML"
-                    if not c.get("priority"):
-                        c["priority"] = str(c.get("risk") or "MEDIUM").upper()
 
                     st = str(c.get("status") or "").upper()
                     if st not in ("CLOSED", "REJECTED"):
@@ -1218,10 +1265,7 @@ def api_case_detail(case_id):
         with get_db_cursor(commit=False) as cur:
             cur.execute("""
                 SELECT
-                    i.case_id, i.alert_id, i.account_id, i.subject, i.exposure, i.case_type,
-                    i.detection_type, i.priority, i.related_alert_ids,
-                    i.transactions_count, i.entities_count, i.risk, i.risk_score, i.status,
-                    i.assignee, i.sla, i.notes, i.disposition, i.updated_at, i.created_at,
+                    i.*,
                     c.full_name AS customer_name, c.kyc_status, c.occupation,
                     a.account_type, a.currency, a.status AS account_status
                 FROM investigations i
@@ -1234,12 +1278,7 @@ def api_case_detail(case_id):
             if not case_row:
                 return jsonify({"ok": False, "error": f"Kasus {case_id} tidak ditemukan"}), 404
 
-            for k in ("exposure", "risk_score"):
-                if case_row.get(k) is not None:
-                    case_row[k] = float(case_row[k])
-            for tk in ("created_at", "updated_at"):
-                if case_row.get(tk) and hasattr(case_row[tk], "strftime"):
-                    case_row[tk] = case_row[tk].strftime("%Y-%m-%d %H:%M:%S")
+            _normalize_case_record(case_row)
 
             acct_id = case_row.get("account_id")
             linked_alerts = []
@@ -1379,8 +1418,7 @@ def update_case(case_id):
         with get_db_cursor(commit=True) as cur:
             cur.execute(
                 """
-                SELECT case_id, alert_id, account_id, related_alert_ids,
-                       status, assignee, disposition, notes, updated_at
+                SELECT *
                 FROM investigations
                 WHERE case_id = %s
                 FOR UPDATE
@@ -1537,11 +1575,18 @@ def update_case(case_id):
             )
 
             if new_priority:
-                cur.execute("""
-                    UPDATE investigations
-                    SET status = %s, assignee = %s, disposition = %s, notes = %s, priority = %s, risk = %s
-                    WHERE case_id = %s
-                """, (status, assignee or "Unassigned", disposition, notes, new_priority, new_priority, case_id))
+                if "priority" in case:
+                    cur.execute("""
+                        UPDATE investigations
+                        SET status = %s, assignee = %s, disposition = %s, notes = %s, priority = %s, risk = %s
+                        WHERE case_id = %s
+                    """, (status, assignee or "Unassigned", disposition, notes, new_priority, new_priority, case_id))
+                else:
+                    cur.execute("""
+                        UPDATE investigations
+                        SET status = %s, assignee = %s, disposition = %s, notes = %s, risk = %s
+                        WHERE case_id = %s
+                    """, (status, assignee or "Unassigned", disposition, notes, new_priority, case_id))
             else:
                 cur.execute("""
                     UPDATE investigations
@@ -1588,8 +1633,7 @@ def release_case(case_id):
         with get_db_cursor(commit=True) as cur:
             cur.execute(
                 """
-                SELECT case_id, alert_id, account_id, related_alert_ids,
-                       status, assignee, disposition, notes, updated_at
+                SELECT *
                 FROM investigations
                 WHERE case_id = %s
                 FOR UPDATE
@@ -1757,6 +1801,8 @@ def serialize_db_record(obj):
         return float(obj)
     elif isinstance(obj, datetime):
         return obj.strftime("%Y-%m-%d %H:%M:%S")
+    elif isinstance(obj, date):
+        return obj.strftime("%Y-%m-%d")
     return obj
 
 
@@ -1837,19 +1883,18 @@ def _build_critical_accounts_payload(args, max_limit=500):
                 else:
                     having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) != 'FRAUD' THEN 1 ELSE 0 END) = 1")
 
+            latest_status_expr = "(ARRAY_AGG(al.status ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
+            latest_assignee_expr = "(ARRAY_AGG(COALESCE(NULLIF(al.assignee, ''), 'Unassigned') ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
+            latest_user_id_expr = "(ARRAY_AGG(COALESCE(NULLIF(al.user_id, ''), 'NONE') ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
+            latest_batch_expr = "(ARRAY_AGG(COALESCE(NULLIF(al.upload_batch_id, ''), '') ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
+
             if has_status_filter:
-                having_clauses.append("UPPER(status) = %s")
+                having_clauses.append(f"UPPER({latest_status_expr}) = %s")
                 params.append(status_filter)
 
             if has_analyst_filter:
-                latest_assignee = """LOWER(SUBSTRING_INDEX(GROUP_CONCAT(
-                    COALESCE(NULLIF(al.assignee, ''), 'Unassigned')
-                    ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'
-                ), '||', 1))"""
-                latest_user_id = """SUBSTRING_INDEX(GROUP_CONCAT(
-                    COALESCE(NULLIF(al.user_id, ''), 'NONE')
-                    ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'
-                ), '||', 1)"""
+                latest_assignee = f"LOWER({latest_assignee_expr})"
+                latest_user_id = latest_user_id_expr
                 normalized_analyst = analyst_filter.lower()
                 if normalized_analyst == "unassigned":
                     analyst_clause = f"{latest_assignee} IN ('unassigned', 'none', 'null', '')"
@@ -1877,7 +1922,7 @@ def _build_critical_accounts_payload(args, max_limit=500):
 
             # 4. Count total matching accounts (use covering-index fast path when status/analyst filters are inactive)
             if needs_latest_grouping:
-                count_status_expr = ", SUBSTRING_INDEX(GROUP_CONCAT(al.status ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS status" if has_status_filter else ""
+                count_status_expr = f", {latest_status_expr} AS status" if has_status_filter else ""
                 count_sql = f"""
                     SELECT COUNT(*) AS total_accounts FROM (
                         SELECT al.account_id{count_status_expr}
@@ -1927,11 +1972,11 @@ def _build_critical_accounts_payload(args, max_limit=500):
                         COUNT(DISTINCT al.alert_id) AS total_alerts,
                         COUNT(DISTINCT CASE WHEN UPPER(al.priority) = 'CRITICAL' THEN al.alert_id END) AS total_critical_alerts,
                         ROUND(MAX(al.risk_score), 1) AS highest_risk_score,
-                        SUBSTRING_INDEX(GROUP_CONCAT(al.status ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS status,
-                        SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(al.assignee, ''), 'Unassigned') ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS raw_assignee,
-                        SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(al.user_id, ''), 'NONE') ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS raw_user_id,
+                        {latest_status_expr} AS status,
+                        {latest_assignee_expr} AS raw_assignee,
+                        {latest_user_id_expr} AS raw_user_id,
                         MAX(al.created_at) AS latest_created_at,
-                        SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(al.upload_batch_id, ''), '') ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS upload_batch_id
+                        {latest_batch_expr} AS upload_batch_id
                     FROM alerts al
                     WHERE {where_sql}
                     GROUP BY al.account_id
@@ -1995,11 +2040,11 @@ def _build_critical_accounts_payload(args, max_limit=500):
                     cur.execute(f"""
                         SELECT
                             account_id,
-                            SUBSTRING_INDEX(GROUP_CONCAT(status ORDER BY created_at DESC, alert_id DESC SEPARATOR '||'), '||', 1) AS status,
-                            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(assignee, ''), 'Unassigned') ORDER BY created_at DESC, alert_id DESC SEPARATOR '||'), '||', 1) AS raw_assignee,
-                            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(user_id, ''), 'NONE') ORDER BY created_at DESC, alert_id DESC SEPARATOR '||'), '||', 1) AS raw_user_id,
+                            (ARRAY_AGG(status ORDER BY created_at DESC, alert_id DESC))[1] AS status,
+                            (ARRAY_AGG(COALESCE(NULLIF(assignee, ''), 'Unassigned') ORDER BY created_at DESC, alert_id DESC))[1] AS raw_assignee,
+                            (ARRAY_AGG(COALESCE(NULLIF(user_id, ''), 'NONE') ORDER BY created_at DESC, alert_id DESC))[1] AS raw_user_id,
                             MAX(created_at) AS latest_created_at,
-                            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(upload_batch_id, ''), '') ORDER BY created_at DESC, alert_id DESC SEPARATOR '||'), '||', 1) AS upload_batch_id
+                            (ARRAY_AGG(COALESCE(NULLIF(upload_batch_id, ''), '') ORDER BY created_at DESC, alert_id DESC))[1] AS upload_batch_id
                         FROM alerts
                         WHERE {meta_where}
                         GROUP BY account_id
@@ -2306,9 +2351,13 @@ def api_account_detail(account_id):
             acct = cur.fetchone()
 
             if not acct:
-                cur.execute("SELECT customer_id FROM transactions WHERE account_id = %s LIMIT 1", (account_id,))
+                cur.execute("SELECT entity_id FROM transactions WHERE account_id = %s LIMIT 1", (account_id,))
                 t_row = cur.fetchone()
-                cust_id = t_row["customer_id"] if t_row and "customer_id" in t_row else f"CUST-{account_id[-4:]}"
+                cust_id = (
+                    t_row["entity_id"]
+                    if t_row and t_row.get("entity_id")
+                    else f"CUST-{account_id[-4:]}"
+                )
                 acct = {
                     "account_id": account_id,
                     "customer_id": cust_id,
@@ -2533,14 +2582,12 @@ def api_account_detail(account_id):
                     t["amount_idr"] = float(t["amount_idr"])
 
             cur.execute("""
-                SELECT case_id, alert_id, account_id, subject, exposure, case_type,
-                       detection_type, priority, risk, risk_score, status, assignee,
-                       sla, notes, disposition, created_at, updated_at
+                SELECT *
                 FROM investigations
                 WHERE account_id = %s
                 ORDER BY created_at DESC, updated_at DESC
             """, (account_id,))
-            existing_cases = cur.fetchall() or []
+            existing_cases = [_normalize_case_record(ec) for ec in (cur.fetchall() or [])]
             active_case = None
             for ec in existing_cases:
                 if not active_case and str(ec.get("status") or "").upper() not in ("CLOSED", "REJECTED"):

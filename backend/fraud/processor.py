@@ -16,7 +16,6 @@ from typing import Any, Dict, List, Optional, Tuple
 import joblib
 import numpy as np
 import pandas as pd
-import pymysql
 
 from backend.config.paths import (
     PROJECT_ROOT as ROOT,
@@ -25,9 +24,18 @@ from backend.config.paths import (
 from backend.fraud.isolation_forest import FraudIsolationForest
 
 MODEL_PATH = FRAUD_MODEL_PATH
+_MODEL_CACHE: Dict[str, Any] = {}
 
 from backend.fraud.detector import FraudDetector
-from backend.utils.db import get_raw_connection
+from backend.utils.db import bulk_upsert, fetch_rows_by_ids, get_raw_connection
+
+
+def _get_cached_fraud_model() -> Any:
+    """Load and cache the Fraud Isolation Forest pipeline keyed by MODEL_PATH."""
+    cache_key = str(MODEL_PATH)
+    if cache_key not in _MODEL_CACHE:
+        _MODEL_CACHE[cache_key] = joblib.load(MODEL_PATH)
+    return _MODEL_CACHE[cache_key]
 
 REQUIRED_COLUMNS = {
     "account": ["account_id", "customer_id"],
@@ -336,10 +344,14 @@ def validate_relational_integrity(frames: Dict[str, pd.DataFrame], aml_batch_id:
                 known_cust = set()
                 if "customer" in frames and not frames["customer"].empty:
                     known_cust.update(frames["customer"]["customer_id"].dropna().astype(str).str.strip())
-                # Query DB for remainder
-                cur.execute("SELECT customer_id FROM customers")
-                db_cust = {r["customer_id"] for r in cur.fetchall()}
-                known_cust.update(db_cust)
+                needed_cust_ids = sorted(acc_cust_ids - known_cust)
+                if needed_cust_ids:
+                    db_rows = fetch_rows_by_ids(
+                        cur,
+                        "SELECT customer_id FROM customers WHERE customer_id IN ({placeholders})",
+                        needed_cust_ids,
+                    )
+                    known_cust.update({r["customer_id"] for r in db_rows})
 
                 missing_cust = acc_cust_ids - known_cust
                 if missing_cust:
@@ -359,8 +371,14 @@ def validate_relational_integrity(frames: Dict[str, pd.DataFrame], aml_batch_id:
                     known_acc = set()
                     if "account" in frames and not frames["account"].empty:
                         known_acc.update(frames["account"]["account_id"].dropna().astype(str).str.strip())
-                    cur.execute("SELECT account_id FROM accounts")
-                    known_acc.update({r["account_id"] for r in cur.fetchall()})
+                    needed_acc_ids = sorted(tx_acc_ids - known_acc)
+                    if needed_acc_ids:
+                        db_rows = fetch_rows_by_ids(
+                            cur,
+                            "SELECT account_id FROM accounts WHERE account_id IN ({placeholders})",
+                            needed_acc_ids,
+                        )
+                        known_acc.update({r["account_id"] for r in db_rows})
 
                     missing_acc = tx_acc_ids - known_acc
                     if missing_acc:
@@ -377,8 +395,14 @@ def validate_relational_integrity(frames: Dict[str, pd.DataFrame], aml_batch_id:
                         known_dev = set()
                         if "device" in frames and not frames["device"].empty:
                             known_dev.update(frames["device"]["device_id"].dropna().astype(str).str.strip())
-                        cur.execute("SELECT device_id FROM devices")
-                        known_dev.update({r["device_id"] for r in cur.fetchall()})
+                        needed_dev_ids = sorted(tx_dev_ids - known_dev)
+                        if needed_dev_ids:
+                            db_rows = fetch_rows_by_ids(
+                                cur,
+                                "SELECT device_id FROM devices WHERE device_id IN ({placeholders})",
+                                needed_dev_ids,
+                            )
+                            known_dev.update({r["device_id"] for r in db_rows})
 
                         missing_dev = tx_dev_ids - known_dev
                         if missing_dev:
@@ -400,8 +424,14 @@ def validate_relational_integrity(frames: Dict[str, pd.DataFrame], aml_batch_id:
                         known_mer = set()
                         if "merchant" in frames and not frames["merchant"].empty:
                             known_mer.update(frames["merchant"]["merchant_id"].dropna().astype(str).str.strip())
-                        cur.execute("SELECT merchant_id FROM merchants")
-                        known_mer.update({r["merchant_id"] for r in cur.fetchall()})
+                        needed_mer_ids = sorted(tx_mer_ids - known_mer)
+                        if needed_mer_ids:
+                            db_rows = fetch_rows_by_ids(
+                                cur,
+                                "SELECT merchant_id FROM merchants WHERE merchant_id IN ({placeholders})",
+                                needed_mer_ids,
+                            )
+                            known_mer.update({r["merchant_id"] for r in db_rows})
 
                         missing_mer = tx_mer_ids - known_mer
                         if missing_mer:
@@ -541,11 +571,19 @@ def execute_fraud_pipeline(
                               _safe_cust_score(r.get("kyc_completeness_score")), str(r.get("customer_status") or "ACTIVE"),
                               _db_value_or_none(r.get("onboarding_date")))
                              for r in c_df.to_dict(orient="records")]
-                cur.executemany("""
-                    INSERT INTO customers (customer_id, full_name, occupation, income_band, nationality, kyc_status, kyc_completeness_score, customer_status, onboarding_date)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), occupation=VALUES(occupation), kyc_status=VALUES(kyc_status), onboarding_date=VALUES(onboarding_date)
-                """, cust_rows)
+                bulk_upsert(
+                    cur,
+                    "INSERT INTO customers (customer_id, full_name, occupation, income_band, nationality, kyc_status, kyc_completeness_score, customer_status, onboarding_date)",
+                    9,
+                    cust_rows,
+                    """
+                    ON CONFLICT (customer_id) DO UPDATE SET
+                        full_name = EXCLUDED.full_name,
+                        occupation = EXCLUDED.occupation,
+                        kyc_status = EXCLUDED.kyc_status,
+                        onboarding_date = EXCLUDED.onboarding_date
+                    """,
+                )
 
             if "account" in frames and not frames["account"].empty:
                 a_df = frames["account"].copy()
@@ -555,11 +593,17 @@ def execute_fraud_pipeline(
                               str(r.get("account_type") or "wallet"), str(r.get("currency") or "IDR"), str(r.get("status") or "active"),
                               _db_value_or_none(r.get("opened_date")))
                              for r in a_df.to_dict(orient="records")]
-                cur.executemany("""
-                    INSERT INTO accounts (account_id, customer_id, owner_type, account_type, currency, status, opened_date)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE status=VALUES(status), opened_date=VALUES(opened_date)
-                """, acc_rows)
+                bulk_upsert(
+                    cur,
+                    "INSERT INTO accounts (account_id, customer_id, owner_type, account_type, currency, status, opened_date)",
+                    7,
+                    acc_rows,
+                    """
+                    ON CONFLICT (account_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        opened_date = EXCLUDED.opened_date
+                    """,
+                )
 
             if "device" in frames and not frames["device"].empty:
                 d_df = frames["device"].copy()
@@ -567,14 +611,20 @@ def execute_fraud_pipeline(
                     if col not in d_df.columns: d_df[col] = None
                 dev_rows = [(str(r.get("device_id")), str(r.get("device_type") or "MOBILE_PHONE"), str(r.get("os_family") or "ANDROID"),
                              str(r.get("app_version") or "4.2.0"), _db_value_or_none(r.get("first_seen")),
-                             1 if str(r.get("is_emulator_flag")).lower() in ("true","1") else 0,
-                             1 if str(r.get("is_rooted_flag")).lower() in ("true","1") else 0, str(r.get("specificity_flag") or "HIGH_SPECIFICITY"))
+                             str(r.get("is_emulator_flag")).lower() in ("true", "1"),
+                             str(r.get("is_rooted_flag")).lower() in ("true", "1"), str(r.get("specificity_flag") or "HIGH_SPECIFICITY"))
                             for r in d_df.to_dict(orient="records")]
-                cur.executemany("""
-                    INSERT INTO devices (device_id, device_type, os_family, app_version, first_seen, is_emulator_flag, is_rooted_flag, specificity_flag)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE app_version=VALUES(app_version), first_seen=VALUES(first_seen)
-                """, dev_rows)
+                bulk_upsert(
+                    cur,
+                    "INSERT INTO devices (device_id, device_type, os_family, app_version, first_seen, is_emulator_flag, is_rooted_flag, specificity_flag)",
+                    8,
+                    dev_rows,
+                    """
+                    ON CONFLICT (device_id) DO UPDATE SET
+                        app_version = EXCLUDED.app_version,
+                        first_seen = EXCLUDED.first_seen
+                    """,
+                )
 
             if "merchant" in frames and not frames["merchant"].empty:
                 m_df = frames["merchant"].copy()
@@ -609,63 +659,75 @@ def execute_fraud_pipeline(
                              _db_value_or_none(r.get("operating_hours_declared")),
                              _db_value_or_none(r.get("mcc_flag")))
                             for r in m_df.to_dict(orient="records")]
-                cur.executemany("""
+                bulk_upsert(
+                    cur,
+                    """
                     INSERT INTO merchants (
                         merchant_id, merchant_name, mcc, mcc_description, status, outlet_count,
                         declared_expected_volume_band, declared_expected_ticket_band, onboarded_date,
                         operating_hours_declared, mcc_flag
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE status=VALUES(status), mcc=VALUES(mcc), mcc_description=VALUES(mcc_description),
-                        declared_expected_volume_band=VALUES(declared_expected_volume_band),
-                        declared_expected_ticket_band=VALUES(declared_expected_ticket_band),
-                        onboarded_date=VALUES(onboarded_date), operating_hours_declared=VALUES(operating_hours_declared),
-                        mcc_flag=VALUES(mcc_flag), outlet_count=VALUES(outlet_count)
-                """, mer_rows)
+                    )
+                    """,
+                    11,
+                    mer_rows,
+                    """
+                    ON CONFLICT (merchant_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        mcc = EXCLUDED.mcc,
+                        mcc_description = EXCLUDED.mcc_description,
+                        declared_expected_volume_band = EXCLUDED.declared_expected_volume_band,
+                        declared_expected_ticket_band = EXCLUDED.declared_expected_ticket_band,
+                        onboarded_date = EXCLUDED.onboarded_date,
+                        operating_hours_declared = EXCLUDED.operating_hours_declared,
+                        mcc_flag = EXCLUDED.mcc_flag,
+                        outlet_count = EXCLUDED.outlet_count
+                    """,
+                )
 
-            # 2. Fetch reference data for transactions from DB if not in uploaded frames
-            acc_needed = list(set(tx["account_id"].dropna()))
-            accounts_db = pd.DataFrame()
-            if acc_needed:
-                placeholders = ','.join(['%s'] * len(acc_needed[:5000]))
-                cur.execute(f"SELECT account_id, customer_id, owner_type, account_type, currency, opened_date FROM accounts WHERE account_id IN ({placeholders})", acc_needed[:5000])
-                accounts_db = pd.DataFrame(cur.fetchall())
-
-            # Fallback join references
+            # 2. Fetch reference data for transactions from DB only when not in uploaded frames
             if "account" in frames and not frames["account"].empty:
                 acc_ref = frames["account"]
             else:
-                acc_ref = accounts_db
-
-            cust_needed = list(set(acc_ref["customer_id"].dropna())) if not acc_ref.empty and "customer_id" in acc_ref.columns else []
-            customers_db = pd.DataFrame()
-            if cust_needed:
-                placeholders = ','.join(['%s'] * len(cust_needed[:5000]))
-                cur.execute(f"SELECT customer_id, occupation, income_band, nationality, kyc_status, customer_status, kyc_completeness_score, onboarding_date FROM customers WHERE customer_id IN ({placeholders})", cust_needed[:5000])
-                customers_db = pd.DataFrame(cur.fetchall())
-
-            cust_ref = frames.get("customer") if ("customer" in frames and not frames["customer"].empty) else customers_db
-
-            device_needed = list(set(tx["device_id"].dropna())) if "device_id" in tx.columns else []
-            devices_db = pd.DataFrame()
-            if device_needed and ("device" not in frames or frames["device"].empty):
-                placeholders = ','.join(['%s'] * len(device_needed[:5000]))
-                cur.execute(
-                    f"SELECT device_id, device_type, os_family, app_version, first_seen, is_emulator_flag, is_rooted_flag, specificity_flag FROM devices WHERE device_id IN ({placeholders})",
-                    device_needed[:5000],
+                acc_needed = list(set(tx["account_id"].dropna()))
+                acc_rows_db = fetch_rows_by_ids(
+                    cur,
+                    "SELECT account_id, customer_id, owner_type, account_type, currency, opened_date FROM accounts WHERE account_id IN ({placeholders})",
+                    acc_needed,
                 )
-                devices_db = pd.DataFrame(cur.fetchall())
-            device_ref = frames.get("device") if ("device" in frames and not frames["device"].empty) else devices_db
+                acc_ref = pd.DataFrame(acc_rows_db)
 
-            merchant_needed = list(set(tx["merchant_id"].dropna())) if "merchant_id" in tx.columns else []
-            merchants_db = pd.DataFrame()
-            if merchant_needed and ("merchant" not in frames or frames["merchant"].empty):
-                placeholders = ','.join(['%s'] * len(merchant_needed[:5000]))
-                cur.execute(
-                    f"SELECT merchant_id, mcc, mcc_description, declared_expected_volume_band, declared_expected_ticket_band, onboarded_date, outlet_count, operating_hours_declared, mcc_flag FROM merchants WHERE merchant_id IN ({placeholders})",
-                    merchant_needed[:5000],
+            if "customer" in frames and not frames["customer"].empty:
+                cust_ref = frames["customer"]
+            else:
+                cust_needed = list(set(acc_ref["customer_id"].dropna())) if not acc_ref.empty and "customer_id" in acc_ref.columns else []
+                cust_rows_db = fetch_rows_by_ids(
+                    cur,
+                    "SELECT customer_id, occupation, income_band, nationality, kyc_status, customer_status, kyc_completeness_score, onboarding_date FROM customers WHERE customer_id IN ({placeholders})",
+                    cust_needed,
                 )
-                merchants_db = pd.DataFrame(cur.fetchall())
-            merchant_ref = frames.get("merchant") if ("merchant" in frames and not frames["merchant"].empty) else merchants_db
+                cust_ref = pd.DataFrame(cust_rows_db)
+
+            if "device" in frames and not frames["device"].empty:
+                device_ref = frames["device"]
+            else:
+                device_needed = list(set(tx["device_id"].dropna())) if "device_id" in tx.columns else []
+                dev_rows_db = fetch_rows_by_ids(
+                    cur,
+                    "SELECT device_id, device_type, os_family, app_version, first_seen, is_emulator_flag, is_rooted_flag, specificity_flag FROM devices WHERE device_id IN ({placeholders})",
+                    device_needed,
+                )
+                device_ref = pd.DataFrame(dev_rows_db)
+
+            if "merchant" in frames and not frames["merchant"].empty:
+                merchant_ref = frames["merchant"]
+            else:
+                merchant_needed = list(set(tx["merchant_id"].dropna())) if "merchant_id" in tx.columns else []
+                mer_rows_db = fetch_rows_by_ids(
+                    cur,
+                    "SELECT merchant_id, mcc, mcc_description, declared_expected_volume_band, declared_expected_ticket_band, onboarded_date, outlet_count, operating_hours_declared, mcc_flag FROM merchants WHERE merchant_id IN ({placeholders})",
+                    merchant_needed,
+                )
+                merchant_ref = pd.DataFrame(mer_rows_db)
 
             # 3. Relational feature engineering
             if not acc_ref.empty:
@@ -740,11 +802,11 @@ def execute_fraud_pipeline(
                     tx[col] = "UNKNOWN"
                 tx[col] = tx[col].fillna("UNKNOWN").astype(str)
 
-            # 4. Load Fraud ML Pipeline
+            # 4. Load Fraud ML Pipeline (cached in memory per MODEL_PATH)
             if not MODEL_PATH.exists():
                 return {"ok": False, "error": f"Model Fraud ML tidak ditemukan di {MODEL_PATH}."}
 
-            model = joblib.load(MODEL_PATH)
+            model = _get_cached_fraud_model()
             scores_matrix = model.predict_proba(tx[FRAUD_FEATURES])
             classes = list(model.classes_)
             susp_idx = classes.index(1) if 1 in classes else classes.index(np.int64(1))
@@ -799,13 +861,22 @@ def execute_fraud_pipeline(
                     str(r.get("counterparty_country") or "ID"),
                     batch_id
                 ))
-            cur.executemany("""
+            bulk_upsert(
+                cur,
+                """
                 INSERT INTO transactions (
                     transaction_id, account_id, direction, amount_idr, fx_rate_reference,
                     value_datetime_utc, channel, transaction_type, counterparty_country, batch_id
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON DUPLICATE KEY UPDATE amount_idr=VALUES(amount_idr), batch_id=VALUES(batch_id)
-            """, tx_insert_rows)
+                )
+                """,
+                10,
+                tx_insert_rows,
+                """
+                ON CONFLICT (transaction_id) DO UPDATE SET
+                    amount_idr = EXCLUDED.amount_idr,
+                    batch_id = EXCLUDED.batch_id
+                """,
+            )
 
             # Insert Fraud Predictions (batch-scoped ID so multi-batch uploads never overwrite batch linkage)
             pred_insert_rows = []
@@ -816,24 +887,31 @@ def execute_fraud_pipeline(
                     pid, tx_id, batch_id, pred,
                     float(score), float(score), user_id, lvl, rules_str, "Fraud-IF-1.0"
                 ))
-            cur.executemany("""
+            bulk_upsert(
+                cur,
+                """
                 INSERT INTO fraud_predictions (
                     prediction_id, transaction_id, upload_batch_id, prediction,
                     anomaly_score, risk_score, user_id, risk_level, rules_triggered, model_version
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON DUPLICATE KEY UPDATE
-                    upload_batch_id=VALUES(upload_batch_id),
-                    anomaly_score=VALUES(anomaly_score),
-                    risk_score=VALUES(risk_score),
-                    prediction=VALUES(prediction),
-                    risk_level=VALUES(risk_level),
-                    rules_triggered=VALUES(rules_triggered),
-                    user_id=VALUES(user_id),
-                    model_version=VALUES(model_version)
-            """, pred_insert_rows)
+                )
+                """,
+                10,
+                pred_insert_rows,
+                """
+                ON CONFLICT (prediction_id) DO UPDATE SET
+                    upload_batch_id = EXCLUDED.upload_batch_id,
+                    anomaly_score = EXCLUDED.anomaly_score,
+                    risk_score = EXCLUDED.risk_score,
+                    prediction = EXCLUDED.prediction,
+                    risk_level = EXCLUDED.risk_level,
+                    rules_triggered = EXCLUDED.rules_triggered,
+                    user_id = EXCLUDED.user_id,
+                    model_version = EXCLUDED.model_version
+                """,
+            )
 
             # Reset previous latest alerts for fraud
-            cur.execute("UPDATE alerts SET is_latest = 0 WHERE alert_type = 'FRAUD' AND is_latest = 1")
+            cur.execute("UPDATE alerts SET is_latest = FALSE WHERE alert_type = 'FRAUD' AND is_latest = TRUE")
 
             # Insert Alerts for flagged transactions
             alert_rows = []
@@ -847,26 +925,32 @@ def execute_fraud_pipeline(
                         aid, str(r.get("transaction_id")), str(r.get("account_id")),
                         "FRAUD", priority, float(score * 100.0), lvl, pred, pattern,
                         float(r.get("amount_idr") or 0.0), "OPEN", "Unassigned", "2h 15m",
-                        reason, 1, 1, batch_id, dataset_name, user_id, "FRAUD"
+                        reason, True, True, batch_id, dataset_name, user_id, "FRAUD"
                     ))
                     alerts_created += 1
 
-            if alert_rows:
-                cur.executemany("""
-                    INSERT INTO alerts (
-                        alert_id, transaction_id, account_id, alert_type, priority,
-                        risk_score, risk_level, prediction, synthetic_pattern, amount_idr,
-                        status, assignee, sla, reason, is_uploaded, is_latest,
-                        upload_batch_id, dataset_name, user_id, detection_type
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE 
-                        risk_score=VALUES(risk_score), 
-                        risk_level=VALUES(risk_level), 
-                        priority=VALUES(priority), 
-                        upload_batch_id=VALUES(upload_batch_id), 
-                        dataset_name=VALUES(dataset_name),
-                        is_latest=1
-                """, alert_rows)
+            bulk_upsert(
+                cur,
+                """
+                INSERT INTO alerts (
+                    alert_id, transaction_id, account_id, alert_type, priority,
+                    risk_score, risk_level, prediction, synthetic_pattern, amount_idr,
+                    status, assignee, sla, reason, is_uploaded, is_latest,
+                    upload_batch_id, dataset_name, user_id, detection_type
+                )
+                """,
+                20,
+                alert_rows,
+                """
+                ON CONFLICT (alert_id) DO UPDATE SET
+                    risk_score = EXCLUDED.risk_score,
+                    risk_level = EXCLUDED.risk_level,
+                    priority = EXCLUDED.priority,
+                    upload_batch_id = EXCLUDED.upload_batch_id,
+                    dataset_name = EXCLUDED.dataset_name,
+                    is_latest = TRUE
+                """,
+            )
 
             # Record in upload_batches
             total_tx = len(tx)
@@ -893,11 +977,11 @@ def execute_fraud_pipeline(
                     status, upload_type, user_id, files_summary, processed_at,
                     fraud_status, overall_status
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PROCESSED', 'FRAUD', %s, %s, NOW(), 'COMPLETED', 'COMPLETED')
-                ON DUPLICATE KEY UPDATE
-                    status='PROCESSED',
-                    total_rows=VALUES(total_rows),
-                    fraud_status='COMPLETED',
-                    overall_status='COMPLETED'
+                ON CONFLICT (batch_id) DO UPDATE SET
+                    status = 'PROCESSED',
+                    total_rows = EXCLUDED.total_rows,
+                    fraud_status = 'COMPLETED',
+                    overall_status = 'COMPLETED'
             """, (
                 batch_id, f"{batch_id}.zip", dataset_name, total_tx, susp_count,
                 norm_count, high_count + crit_count, med_count, low_count,
