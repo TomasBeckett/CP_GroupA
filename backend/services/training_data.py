@@ -1,6 +1,7 @@
 """Shared Relational Dataset Loader & History Feature Engineering for FCIP Training Pipelines."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 import numpy as np
 import pandas as pd
@@ -13,6 +14,17 @@ from backend.config.paths import (
     TX_FILE,
     resolve_dataset_path,
 )
+
+SYNTHETIC_TRAINING_FILE = "FCIP_Fraud_Synthetic_Training.csv"
+
+
+def get_training_transaction_path() -> Path:
+    """Prefer the original transaction benchmark, then the generated fallback."""
+    original_path = resolve_dataset_path("FCIP_Transaction_350000_FK_FIXED.csv")
+    if original_path is not None:
+        return original_path
+    synthetic_path = resolve_dataset_path(SYNTHETIC_TRAINING_FILE)
+    return synthetic_path or TX_FILE
 
 
 def days_between(later: pd.Series, earlier: pd.Series) -> pd.Series:
@@ -60,7 +72,7 @@ def add_history_features(df: pd.DataFrame) -> pd.DataFrame:
 def load_and_enrich_data(max_rows: Optional[int] = None) -> pd.DataFrame:
     """Load relational datasets and construct the 46-feature training matrix."""
     print("Membaca dataset transaksi dan referensi...")
-    tx_path = resolve_dataset_path("FCIP_Transaction_350000_FK_FIXED.csv") or TX_FILE
+    tx_path = get_training_transaction_path()
     acc_path = resolve_dataset_path("FCIP_E04_Account_Wallet_FINAL_15000.csv") or ACCOUNT_FILE
     cust_path = resolve_dataset_path("customer_10000_fcip_synthetic.csv") or CUSTOMER_FILE
     dev_path = resolve_dataset_path("FCIP_Device_10000_FINAL.csv") or DEVICE_FILE
