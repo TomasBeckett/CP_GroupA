@@ -11,12 +11,15 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.app import app
+from backend.services.auth_service import create_access_token
 
 
 class TestAlertQueuePriorities:
     def setup_method(self):
         self.client = app.test_client()
         self.queries = []
+        token = create_access_token({"user_id": "test-analyst", "role": "analyst"})
+        self.headers = {"Authorization": f"Bearer {token}"}
 
     def _db_cursor(self, commit=False):
         queries = self.queries
@@ -67,7 +70,10 @@ class TestAlertQueuePriorities:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
         ):
-            response = self.client.get("/api/alerts/critical-accounts?priority=ALL")
+            response = self.client.get(
+                "/api/alerts/critical-accounts?priority=ALL",
+                headers=self.headers,
+            )
 
         assert response.status_code == 200
         account = response.get_json()["accounts"][0]
@@ -80,11 +86,32 @@ class TestAlertQueuePriorities:
             for query, params in self.queries
         )
 
+    def test_pipeline_filter_uses_detection_type_without_status_or_assignee(self):
+        for detection_type in ("FRAUD", "AML"):
+            self.queries.clear()
+            with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
+                "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
+            ):
+                response = self.client.get(
+                    f"/api/alerts/critical-accounts?priority=ALL&type={detection_type}",
+                    headers=self.headers,
+                )
+
+            assert response.status_code == 200
+            count_query = next(
+                query for query, _ in self.queries
+                if "SELECT COUNT(*) AS total_accounts" in query
+            )
+            assert f"UPPER(al.detection_type) = '{detection_type}'" in count_query
+
     def test_priority_filter_is_applied_and_legacy_default_remains_critical(self):
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
         ):
-            response = self.client.get("/api/alerts/critical-accounts?priority=MEDIUM")
+            response = self.client.get(
+                "/api/alerts/critical-accounts?priority=MEDIUM",
+                headers=self.headers,
+            )
 
         assert response.status_code == 200
         assert any(
@@ -96,7 +123,10 @@ class TestAlertQueuePriorities:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
         ):
-            response = self.client.get("/api/alerts/critical-accounts")
+            response = self.client.get(
+                "/api/alerts/critical-accounts",
+                headers=self.headers,
+            )
 
         assert response.status_code == 200
         assert any(
@@ -151,7 +181,8 @@ class TestAlertQueuePriorities:
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
         ):
             response = self.client.get(
-                "/api/alerts/critical-accounts?priority=ALL&analyst=Andi%20Saputra&limit=1"
+                "/api/alerts/critical-accounts?priority=ALL&analyst=Andi%20Saputra&limit=1",
+                headers=self.headers,
             )
 
         assert response.status_code == 200
