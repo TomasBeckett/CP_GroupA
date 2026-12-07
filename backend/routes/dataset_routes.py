@@ -442,7 +442,7 @@ def upload_dataset():
 
 def _persist_aml_predictions(scored, batch_id, dataset_name, user_id):
     """Persist AML predictions and flagged alerts after transaction rows exist."""
-    from backend.utils.db import bulk_upsert, get_db_cursor
+    from backend.utils.db import get_db_cursor
 
     records = scored.to_dict(orient="records")
     prediction_rows = []
@@ -476,8 +476,8 @@ def _persist_aml_predictions(scored, batch_id, dataset_name, user_id):
                 "2h 15m",
                 f"AML Random Forest risk score: {score * 100.0:.1f}%.",
                 str(row.get("source_label") or "NEW_UPLOAD"),
-                True,
-                True,
+                1,
+                1,
                 batch_id,
                 dataset_name,
                 user_id,
@@ -485,46 +485,28 @@ def _persist_aml_predictions(scored, batch_id, dataset_name, user_id):
             ))
 
     with get_db_cursor(commit=True) as cursor:
-        bulk_upsert(
-            cursor,
-            """
+        cursor.executemany("""
             INSERT INTO aml_predictions (
                 prediction_id, transaction_id, upload_batch_id, prediction,
                 risk_score, risk_level, model_version
-            )
-            """,
-            7,
-            prediction_rows,
-            """
-            ON CONFLICT (prediction_id) DO UPDATE SET
-                prediction = EXCLUDED.prediction,
-                risk_score = EXCLUDED.risk_score,
-                risk_level = EXCLUDED.risk_level
-            """,
-        )
-        cursor.execute("UPDATE alerts SET is_latest = FALSE WHERE alert_type = 'AML' AND is_latest = TRUE")
-        bulk_upsert(
-            cursor,
-            """
-            INSERT INTO alerts (
-                alert_id, transaction_id, account_id, alert_type, priority,
-                risk_score, risk_level, prediction, synthetic_pattern, amount_idr,
-                status, assignee, sla, reason, source_label, is_uploaded, is_latest,
-                upload_batch_id, dataset_name, user_id, detection_type
-            )
-            """,
-            21,
-            alert_rows,
-            """
-            ON CONFLICT (alert_id) DO UPDATE SET
-                risk_score = EXCLUDED.risk_score,
-                risk_level = EXCLUDED.risk_level,
-                priority = EXCLUDED.priority,
-                upload_batch_id = EXCLUDED.upload_batch_id,
-                dataset_name = EXCLUDED.dataset_name,
-                is_latest = TRUE
-            """,
-        )
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE prediction=VALUES(prediction),
+                risk_score=VALUES(risk_score), risk_level=VALUES(risk_level)
+        """, prediction_rows)
+        cursor.execute("UPDATE alerts SET is_latest = 0 WHERE alert_type = 'AML' AND is_latest = 1")
+        if alert_rows:
+            cursor.executemany("""
+                INSERT INTO alerts (
+                    alert_id, transaction_id, account_id, alert_type, priority,
+                    risk_score, risk_level, prediction, synthetic_pattern, amount_idr,
+                    status, assignee, sla, reason, source_label, is_uploaded, is_latest,
+                    upload_batch_id, dataset_name, user_id, detection_type
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE risk_score=VALUES(risk_score),
+                    risk_level=VALUES(risk_level), priority=VALUES(priority),
+                    upload_batch_id=VALUES(upload_batch_id), dataset_name=VALUES(dataset_name),
+                    is_latest=1
+            """, alert_rows)
         cursor.execute(
             """
             UPDATE upload_batches

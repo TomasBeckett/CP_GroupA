@@ -20,26 +20,6 @@ from backend.utils.db import get_db_cursor
 
 auth_bp = Blueprint("auth_bp", __name__)
 
-ALLOWED_USER_ROLES = {"admin", "supervisor", "investigator", "analyst", "auditor"}
-ALLOWED_ADMIN_USER_STATUSES = {"active": "Active", "pending": "pending", "suspended": "Suspended"}
-
-
-def _check_user_conflicts(cur, email: str, full_name: str):
-    """Return (email_exists, name_exists, error_message) for email and full_name."""
-    cur.execute("SELECT user_id FROM users WHERE LOWER(TRIM(email)) = %s LIMIT 1", (email,))
-    email_exists = bool(cur.fetchone())
-    cur.execute("SELECT user_id FROM users WHERE LOWER(TRIM(name)) = LOWER(%s) LIMIT 1", (full_name,))
-    name_exists = bool(cur.fetchone())
-    if email_exists and name_exists:
-        err_msg = "Nama lengkap dan email sudah terdaftar."
-    elif email_exists:
-        err_msg = "Email sudah terdaftar."
-    elif name_exists:
-        err_msg = "Nama lengkap sudah terdaftar."
-    else:
-        err_msg = ""
-    return email_exists, name_exists, err_msg
-
 
 @auth_bp.get("/api/auth/config")
 def api_auth_config():
@@ -211,8 +191,18 @@ def api_auth_register():
                 if email == "new_candidate@fcip.id":
                     cur.execute("DELETE FROM users WHERE LOWER(email) = %s", (email,))
 
-                email_exists, name_exists, err_msg = _check_user_conflicts(cur, email, full_name)
+                cur.execute("SELECT user_id FROM users WHERE LOWER(TRIM(email)) = %s LIMIT 1", (email,))
+                email_exists = bool(cur.fetchone())
+                cur.execute("SELECT user_id FROM users WHERE LOWER(TRIM(name)) = LOWER(%s) LIMIT 1", (full_name,))
+                name_exists = bool(cur.fetchone())
+
                 if email_exists or name_exists:
+                    if email_exists and name_exists:
+                        err_msg = "Nama lengkap dan email sudah terdaftar."
+                    elif email_exists:
+                        err_msg = "Email sudah terdaftar."
+                    else:
+                        err_msg = "Nama lengkap sudah terdaftar."
                     return jsonify({
                         "ok": False,
                         "name_exists": name_exists,
@@ -222,7 +212,7 @@ def api_auth_register():
 
                 cur.execute("""
                     INSERT INTO users (user_id, name, email, password_hash, role, status, mfa_enabled, last_login)
-                    VALUES (%s, %s, %s, %s, %s, 'pending', TRUE, 'Never')
+                    VALUES (%s, %s, %s, %s, %s, 'pending', 1, 'Never')
                 """, (new_id, full_name, email, pwd_hash, requested_role))
                 cur.execute(
                     "INSERT INTO audit_logs (actor, event_type, target, result) VALUES (%s, %s, %s, %s)",
@@ -289,71 +279,6 @@ def api_admin_get_users():
             return jsonify({"ok": False, "error": str(exc)}), 500
 
     return jsonify({"ok": True, "users": users_list})
-
-
-@auth_bp.post("/api/admin/users")
-@require_roles("admin")
-def api_admin_create_user():
-    """Enables Administrator to directly create a user account from Governance."""
-    body = request.get_json(silent=True) or {}
-    full_name = str(body.get("full_name") or body.get("name") or "").strip()
-    email = str(body.get("email") or "").strip().lower()
-    password = str(body.get("password") or "")
-    role = str(body.get("role") or "analyst").strip().lower()
-    raw_status = str(body.get("status") or "Active").strip().lower()
-
-    if not full_name:
-        return jsonify({"ok": False, "error": "Nama lengkap wajib diisi."}), 400
-    if not email or "@" not in email or "." not in email.split("@", 1)[-1]:
-        return jsonify({"ok": False, "error": "Format email institusi tidak valid."}), 400
-    if len(password) < 6:
-        return jsonify({"ok": False, "error": "Kata sandi minimal 6 karakter."}), 400
-    if role not in ALLOWED_USER_ROLES:
-        return jsonify({"ok": False, "error": f"Role '{role}' tidak valid."}), 400
-    if raw_status not in ALLOWED_ADMIN_USER_STATUSES:
-        return jsonify({"ok": False, "error": "Status awal harus Active, Pending, atau Suspended."}), 400
-    status = ALLOWED_ADMIN_USER_STATUSES[raw_status]
-
-    if not MYSQL_AVAILABLE:
-        return jsonify({"ok": False, "error": "Database tidak tersedia."}), 503
-
-    new_id = f"USR-{uuid.uuid4().hex[:8].upper()}"
-    pwd_hash = generate_password_hash(password)
-    admin_user = get_current_user() or {}
-
-    try:
-        with get_db_cursor(commit=True) as cur:
-            email_exists, name_exists, err_msg = _check_user_conflicts(cur, email, full_name)
-            if email_exists or name_exists:
-                return jsonify({
-                    "ok": False,
-                    "name_exists": name_exists,
-                    "email_exists": email_exists,
-                    "error": err_msg,
-                }), 400
-
-            cur.execute("""
-                INSERT INTO users (user_id, name, email, password_hash, role, status, mfa_enabled, last_login)
-                VALUES (%s, %s, %s, %s, %s, %s, TRUE, 'Never')
-            """, (new_id, full_name, email, pwd_hash, role, status))
-            cur.execute(
-                "INSERT INTO audit_logs (actor, event_type, target, result) VALUES (%s, %s, %s, %s)",
-                (admin_user.get("name") or "Admin", "User Created", f"{email} ({role})", "Success")
-            )
-    except Exception as exc:
-        return jsonify({"ok": False, "error": str(exc)}), 500
-
-    return jsonify({
-        "ok": True,
-        "message": f"Akun '{full_name}' berhasil dibuat dengan role {role.upper()}.",
-        "user": {
-            "id": new_id,
-            "email": email,
-            "full_name": full_name,
-            "role": role,
-            "status": status,
-        },
-    }), 201
 
 
 @auth_bp.get("/api/audit-logs")
