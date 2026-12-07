@@ -14,6 +14,7 @@ Layanan backend Flask berbasis modular yang menyediakan REST API untuk autentika
   - `dashboard_routes.py`: Rendering halaman Jinja2, penyajian aset (`/static/*` & `/Assets/*`), statistik dashboard, stream alerts, manajemen kasus (`/api/cases/*` termasuk `/api/cases/investigators`), serta reporting (`/api/reporting/stats`, `/api/reporting/export`).
   - `dataset_routes.py`: Deteksi dataset, pemrosesan batch unified upload, riwayat batch, dan generator data dummy.
   - `predict_routes.py`: Inferensi prediksi transaksi tunggal real-time (`/api/predict`, `/api/predict/fraud`).
+  - `monitoring_routes.py`: Kandidat entity resolution (`/api/entities/resolve`), pengelolaan dan pemeriksaan watchlist (`/api/screening/*`), serta graph transaksi (`/api/monitoring/graph`).
 - **`services/`**:
   - `auth_service.py`: Token JWT HMAC-SHA256, decorator `@require_roles`, dan pencatatan audit log.
   - `ml_service.py`: Lazy loading & caching model AML/Fraud dengan resolusi fallback path otomatis.
@@ -24,6 +25,7 @@ Layanan backend Flask berbasis modular yang menyediakan REST API untuk autentika
   - `train.py`: Skrip pelatihan ulang model Supervised Random Forest AML (`python -m backend.aml.train`).
 - **`fraud/`**:
   - `isolation_forest.py`: Implementasi `FraudIsolationForest` dengan kalibrasi probabilitas sigmoid.
+  - `generate_training_data.py`: Generator benchmark transaksi sintetis berlabel untuk pipeline Fraud.
   - `detector.py`: Aturan heuristik fraud & skor anomali.
   - `processor.py`: Mesin validasi relasional 5 dataset, feature engineering, dan batch scoring ke MariaDB.
   - `train.py`: Skrip pelatihan ulang model Unsupervised Isolation Forest Fraud (`python -m backend.fraud.train`).
@@ -33,6 +35,8 @@ Layanan backend Flask berbasis modular yang menyediakan REST API untuk autentika
   - `settings.py`: Pemuatan konfigurasi database dan kunci JWT dari `.env`.
 - **`utils/`**:
   - `db.py`: Pengelola koneksi MariaDB / MySQL (`get_raw_connection`, `get_db_cursor`, `check_connection`).
+
+Entity resolution dan fuzzy screening hanya mengembalikan kandidat yang harus ditinjau manusia; tidak ada auto-merge atau keputusan sanksi otomatis. Watchlist tidak memiliki data seed dan harus diisi dari sumber resmi.
 
 ---
 
@@ -50,8 +54,11 @@ python backend/app.py
 python -m backend.aml.train
 
 # Melatih ulang model Fraud Isolation Forest
+python -m backend.fraud.generate_training_data --rows 100000 --seed 42
 python -m backend.fraud.train
 ```
+
+Dataset ini hanya untuk demo dan evaluasi pola sintetis. Skor hasilnya bukan validasi terhadap fraud nyata atau dasar keputusan produksi.
 
 ## 🧪 Eksekusi Pengujian
 
