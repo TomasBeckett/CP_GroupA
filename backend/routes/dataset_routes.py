@@ -14,7 +14,7 @@ from flask import Blueprint, jsonify, request
 import pandas as pd
 
 from backend.config.paths import STAGING_DIR
-from backend.services.auth_service import get_current_user
+from backend.services.auth_service import get_current_user, require_roles
 from backend.services.dataset_service import (
     ALLOWED_LABELS,
     MAX_UPLOAD_BYTES,
@@ -28,6 +28,10 @@ from backend.services.dataset_service import (
 )
 
 dataset_bp = Blueprint("dataset_bp", __name__)
+
+ALL_ROLES = ("admin", "supervisor", "investigator", "analyst", "auditor")
+DATA_OPERATIONS_READ_ROLES = ("admin", "supervisor", "auditor")
+DATA_OPERATIONS_WRITE_ROLES = ("admin", "supervisor")
 
 
 def _read_upload_frames(uploads, type_overrides=None):
@@ -86,6 +90,7 @@ def _read_upload_frames(uploads, type_overrides=None):
 
 
 @dataset_bp.get("/api/datasets")
+@require_roles(*DATA_OPERATIONS_READ_ROLES)
 def list_datasets():
     """Lists staged uploads in the registry."""
     return jsonify({"ok": True, "datasets": read_registry()})
@@ -94,6 +99,7 @@ def list_datasets():
 @dataset_bp.get("/api/datasets/recent")
 @dataset_bp.get("/api/data-operations/recent-datasets")
 @dataset_bp.get("/api/datasets/active")
+@require_roles(*ALL_ROLES)
 def recent_datasets():
     """Returns recent fraud and AML datasets from staging registry and MariaDB upload_batches."""
     category = (request.args.get("category") or "").strip().lower()
@@ -202,6 +208,7 @@ def recent_datasets():
 
 
 @dataset_bp.get("/api/datasets/history")
+@require_roles(*DATA_OPERATIONS_READ_ROLES)
 def dataset_history():
     """Returns uploaded dataset registry entries in the shape used by the history table."""
     batches = []
@@ -245,6 +252,7 @@ def dataset_history():
 
 
 @dataset_bp.post("/api/datasets/detect")
+@require_roles(*DATA_OPERATIONS_WRITE_ROLES)
 def detect_datasets():
     """Detects transaction and reference datasets before dual AML/Fraud scoring."""
     from backend.fraud.processor import validate_frame_relations
@@ -301,6 +309,7 @@ def detect_datasets():
 
 
 @dataset_bp.post("/api/datasets/process")
+@require_roles(*DATA_OPERATIONS_WRITE_ROLES)
 def process_dataset_endpoint():
     """Triggers backend processor for a staged dataset."""
     payload = request.get_json(silent=True) or {}
@@ -327,15 +336,10 @@ def process_dataset_endpoint():
 
 
 @dataset_bp.post("/api/datasets/upload")
+@require_roles(*DATA_OPERATIONS_WRITE_ROLES)
 def upload_dataset():
     """Uploads CSV or Excel transaction files, validates them, and scores with ML."""
     current_usr = get_current_user()
-    if current_usr:
-        r = str(current_usr.get("role", "")).lower()
-        if r not in ["admin", "analyst", "supervisor", "data_engineer"]:
-            return jsonify({"ok": False, "error": f"Akses ditolak: role '{r}' tidak diizinkan mengunggah dataset."}), 403
-        if r == "investigator":
-            return jsonify({"ok": False, "error": "Peran Investigator dilarang mengunggah dataset."}), 403
 
     upload = request.files.get("file")
     if upload is None or not upload.filename:
@@ -536,13 +540,10 @@ def _persist_aml_predictions(scored, batch_id, dataset_name, user_id):
 
 
 @dataset_bp.post("/api/datasets/unified-upload")
+@require_roles(*DATA_OPERATIONS_WRITE_ROLES)
 def unified_upload():
     """Scores uploaded transactions through both AML and Fraud pipelines."""
     current_usr = get_current_user()
-    if current_usr:
-        role = str(current_usr.get("role", "")).lower()
-        if role not in {"admin", "analyst", "supervisor", "data_engineer"}:
-            return jsonify({"ok": False, "error": f"Akses ditolak: role '{role}' tidak diizinkan mengunggah dataset."}), 403
 
     auto_process = request.form.get("auto_process", "true").strip().lower()
     if auto_process not in {"true", "1", "yes", "on"}:
@@ -759,6 +760,7 @@ def unified_upload():
 
 
 @dataset_bp.route("/api/dummy/generate", methods=["GET", "POST"])
+@require_roles(*DATA_OPERATIONS_WRITE_ROLES)
 def api_generate_dummy():
     """Generates synthetic test transactions."""
     try:
@@ -769,6 +771,7 @@ def api_generate_dummy():
 
 
 @dataset_bp.post("/api/fraud/upload")
+@require_roles(*DATA_OPERATIONS_WRITE_ROLES)
 def upload_fraud():
     """Processes relational Fraud multi-dataset uploads with Fraud Isolation Forest pipeline."""
     try:
@@ -887,6 +890,7 @@ def upload_fraud():
 
 
 @dataset_bp.post("/api/fraud/process")
+@require_roles(*DATA_OPERATIONS_WRITE_ROLES)
 def process_fraud_batch():
     """Executes Fraud Isolation Forest scoring against an existing AML batch."""
     try:
@@ -916,6 +920,7 @@ def process_fraud_batch():
 
 
 @dataset_bp.get("/api/fraud/batches")
+@require_roles(*DATA_OPERATIONS_READ_ROLES)
 def get_fraud_batches():
     """Returns list of processed fraud dataset batches from upload_batches table."""
     try:
@@ -941,6 +946,7 @@ def get_fraud_batches():
 
 
 @dataset_bp.post("/api/datasets/<upload_id>/close")
+@require_roles(*DATA_OPERATIONS_WRITE_ROLES)
 def close_dataset_endpoint(upload_id):
     """Marks an upload batch as CLOSED so it no longer appears as active."""
     try:
