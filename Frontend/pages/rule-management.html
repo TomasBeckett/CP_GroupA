@@ -6,14 +6,96 @@
 
 {% block content %}
 <section class="view active" id="view-rules" data-title="Rule Management" data-subtitle="Configure and review transaction-monitoring rules.">
-        <div class="page-heading"><div><div class="eyebrow">Detection controls</div><h1>Rule Management</h1><p>Kelola aturan pemantauan, threshold, dan status aktivasi deteksi transaksi.</p></div><button class="btn" id="addRuleBtn">＋ Create Rule</button></div>
-        <div class="grid stats-grid"><article class="stat-card"><div class="stat-top">TOTAL RULES<span class="stat-symbol">▽</span></div><div class="stat-value" id="ruleTotal">18</div><div class="stat-foot">Monitoring configuration set</div></article><article class="stat-card"><div class="stat-top">ACTIVE RULES<span class="stat-symbol">●</span></div><div class="stat-value" id="ruleActive">15</div><div class="stat-foot">Enabled in monitoring environment</div></article><article class="stat-card"><div class="stat-top">TRIGGERED TODAY<span class="stat-symbol">⌁</span></div><div class="stat-value">247</div><div class="stat-foot">Alert patterns matched</div></article><article class="stat-card"><div class="stat-top">NEEDS REVIEW<span class="stat-symbol">◷</span></div><div class="stat-value" style="color:var(--amber)">3</div><div class="stat-foot">Pending governance approval</div></article></div>
-        <div class="panel-head"><div><h2>Rule Library</h2><p>Aktif/nonaktifkan rule deteksi transaksi.</p></div><select id="ruleFilter" class="field-select" style="width:auto"><option value="">All rules</option><option value="active">Active only</option><option value="inactive">Inactive only</option></select></div><div class="rules-grid" id="rulesGrid"></div>
-      </section>
+  <div class="page-heading">
+    <div>
+      <div class="eyebrow">Detection controls</div>
+      <h1>Rule Management</h1>
+      <p>Kelola dan tinjau aturan pemantauan transaksi.</p>
+    </div>
+    <button class="btn" id="addRuleBtn" type="button">＋ Create Rule</button>
+  </div>
+  <div class="grid stats-grid">
+    <article class="stat-card"><div class="stat-top">RULE TEMPLATES</div><div class="stat-value" id="ruleTotal">0</div><div class="stat-foot">Daftar referensi di sesi ini</div></article>
+    <article class="stat-card"><div class="stat-top">ACTIVE TEMPLATES</div><div class="stat-value" id="ruleActive">0</div><div class="stat-foot">Status aktif hanya berlaku di sesi UI ini</div></article>
+  </div>
+  <div class="panel">
+    <div class="panel-head">
+      <div><h2>Rule Library</h2><p>Template aturan; toggle dan aturan baru belum disimpan sebagai konfigurasi backend.</p></div>
+      <div class="toolbar">
+        <input class="field" id="ruleSearch" type="search" placeholder="Cari aturan..." aria-label="Cari aturan">
+        <select id="ruleCategoryFilter" class="field-select" aria-label="Filter kategori">
+          <option value="">Semua kategori</option>
+          <option value="Velocity">Velocity</option>
+          <option value="Structuring">Structuring</option>
+          <option value="Geographic">Geographic</option>
+          <option value="Device">Device</option>
+          <option value="Screening">Screening</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>Aturan</th><th>Kategori</th><th>Threshold</th><th>Status sesi</th></tr></thead>
+        <tbody id="rulesTableBody"></tbody>
+      </table>
+    </div>
+  </div>
 
-      <!-- =====================================================================
-           VIEW 6: DATA OPERATIONS & AI MODEL
-           ===================================================================== -->
+  <section class="panel" style="margin-top:16px">
+    <div class="panel-head">
+      <div><h2>PEP &amp; Sanctions Watchlist</h2><p>Daftar tidak memiliki seed data. Tambahkan hanya data dari sumber yang berizin dan tercatat.</p></div>
+      <span class="tag amber">Human review required</span>
+    </div>
+    <form id="screeningEntityForm" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+      <input type="hidden" id="screeningEntityId">
+      <label>Nama entitas<input class="field" id="screeningName" maxlength="255" required></label>
+      <label>Kategori<select class="field-select" id="screeningCategory" required><option value="SANCTIONS">SANCTIONS</option><option value="PEP">PEP</option></select></label>
+      <label>Alias, pisahkan dengan koma<input class="field" id="screeningAliases" placeholder="Alias 1, Alias 2"></label>
+      <label>Sumber<input class="field" id="screeningSource" maxlength="255"></label>
+      <label>URL referensi<input class="field" id="screeningReference" maxlength="1024" type="url"></label>
+      <div style="display:flex;align-items:end;gap:8px">
+        <button class="btn primary" id="saveScreeningEntity" type="submit">Tambah entitas</button>
+        <button class="btn secondary" id="cancelScreeningEdit" type="button" hidden>Batal</button>
+      </div>
+    </form>
+    <p id="screeningManageHint" class="field-hint">Perubahan watchlist memerlukan role Admin atau Supervisor.</p>
+    <div class="table-wrap" style="margin-top:12px">
+      <table>
+        <thead><tr><th>Nama</th><th>Kategori</th><th>Alias</th><th>Sumber</th><th>Aksi</th></tr></thead>
+        <tbody id="screeningEntitiesBody"><tr><td colspan="5">Memuat daftar screening...</td></tr></tbody>
+      </table>
+    </div>
+    <form id="screeningCheckForm" class="grid" style="grid-template-columns:minmax(200px,1fr) auto;gap:10px;margin-top:18px">
+      <label>Periksa nama<input class="field" id="screeningCheckName" required></label>
+      <button class="btn" type="submit">Periksa watchlist</button>
+    </form>
+    <div id="screeningCheckResult" role="status" style="margin-top:10px"></div>
+  </section>
+
+  <section class="panel" style="margin-top:16px">
+    <div class="panel-head">
+      <div><h2>Entity Resolution Review</h2><p>Masukkan kandidat record JSON; kemiripan hanya memberi rekomendasi, tidak menggabungkan record.</p></div>
+    </div>
+    <form id="entityResolutionForm">
+      <label>Nama incoming<input class="field" id="incomingEntityName" required></label>
+      <label>Kandidat (JSON array)<textarea class="field" id="entityCandidates" rows="4" placeholder='[{"entity_id":"ENT-1","name":"Nama kandidat","aliases":[]}]' required></textarea></label>
+      <button class="btn" type="submit">Cari kandidat</button>
+    </form>
+    <div id="entityResolutionResult" role="status" style="margin-top:10px"></div>
+  </section>
+
+  <section class="panel" style="margin-top:16px">
+    <div class="panel-head">
+      <div><h2>Transaction Relationship Graph</h2><p>Gunakan dataset scoring terbaru atau tempel data transaksi; maksimum 5.000 baris.</p></div>
+    </div>
+    <button class="btn secondary" id="graphLatestButton" type="button">Graph dataset scoring terbaru</button>
+    <form id="transactionGraphForm">
+      <label>Transaksi (JSON array)<textarea class="field" id="graphTransactions" rows="5" placeholder='[{"account_id":"ACC-1","counterparty_id":"CP-1","device_id":"DEV-1","amount_idr":1000}]' required></textarea></label>
+      <button class="btn" type="submit">Bangun graph</button>
+    </form>
+    <div id="transactionGraphResult" role="status" style="margin-top:10px"></div>
+  </section>
+</section>
 {% endblock %}
 
 {% block extra_js %}
