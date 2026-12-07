@@ -107,6 +107,19 @@ CREATE TABLE `audit_logs` (
   `result` varchar(64) DEFAULT 'Success'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `screening_entities` (
+  `screening_id` varchar(64) NOT NULL PRIMARY KEY,
+  `entity_name` varchar(255) NOT NULL,
+  `aliases_json` text NOT NULL,
+  `category` varchar(16) NOT NULL,
+  `source` varchar(255) DEFAULT NULL,
+  `reference_url` varchar(1024) DEFAULT NULL,
+  `created_by` varchar(128) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  KEY `idx_screening_category` (`category`),
+  KEY `idx_screening_name` (`entity_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- --------------------------------------------------------
 
 --
