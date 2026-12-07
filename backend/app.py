@@ -20,6 +20,7 @@ from backend.config.paths import FRONTEND_DIR
 from backend.routes.auth_routes import auth_bp
 from backend.routes.dashboard_routes import dashboard_bp
 from backend.routes.dataset_routes import dataset_bp
+from backend.routes.monitoring_routes import monitoring_bp
 from backend.routes.predict_routes import predict_bp
 
 app = Flask(
@@ -51,6 +52,7 @@ def add_security_and_cors_headers(response):
 app.register_blueprint(auth_bp)
 app.register_blueprint(dashboard_bp)
 app.register_blueprint(dataset_bp)
+app.register_blueprint(monitoring_bp)
 app.register_blueprint(predict_bp)
 
 
