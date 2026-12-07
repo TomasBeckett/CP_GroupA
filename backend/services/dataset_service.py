@@ -310,6 +310,7 @@ def score_and_integrate_dataset(
     new_scored = pd.DataFrame({
         "transaction_id": upload["transaction_id"].astype(str),
         "account_id": upload["account_id"].astype(str),
+        "counterparty_id": upload["counterparty_id"].astype("string") if "counterparty_id" in upload.columns else pd.Series(pd.NA, index=upload.index, dtype="string"),
         "merchant_id": upload["merchant_id"].astype(str),
         "device_id": upload["device_id"].astype("string"),
         "transaction_time": upload["_tx_time"].dt.strftime("%Y-%m-%d %H:%M:%S"),
