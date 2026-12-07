@@ -164,6 +164,39 @@ const API = {
   async predict(transaction, threshold = 0.5) {
     return this.postJson('/api/predict', { transaction, threshold });
   },
+  async resolveEntities(incoming, candidates, threshold = 0.85) {
+    return this.postJson('/api/entities/resolve', { incoming, candidates, threshold });
+  },
+  async getScreeningEntities() {
+    return this.getJson('/api/screening/entities');
+  },
+  async addScreeningEntity(entity) {
+    return this.postJson('/api/screening/entities', entity);
+  },
+  async updateScreeningEntity(entityId, entity) {
+    const res = await this.fetch(`/api/screening/entities/${encodeURIComponent(entityId)}`, {
+      method: 'PUT',
+      body: entity
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (!res.ok) throw data;
+    return data;
+  },
+  async checkScreening(name, threshold = 0.85) {
+    return this.postJson('/api/screening/check', { name, threshold });
+  },
+  async deleteScreeningEntity(entityId) {
+    const res = await this.fetch(`/api/screening/entities/${encodeURIComponent(entityId)}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (!res.ok) throw data;
+    return data;
+  },
+  async getTransactionGraph(transactions) {
+    return this.postJson('/api/monitoring/graph', { transactions });
+  },
+  async getLatestTransactionGraph() {
+    return this.postJson('/api/monitoring/graph', { latest: true });
+  },
   async generateDummy() {
     return this.postJson('/api/dummy/generate', {});
   },
