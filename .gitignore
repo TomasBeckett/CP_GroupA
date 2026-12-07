@@ -49,3 +49,4 @@ database/dataset/staging_uploads/
 # Operating System files
 .DS_Store
 Thumbs.db
+.env.example
