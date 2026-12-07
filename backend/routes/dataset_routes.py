@@ -247,6 +247,8 @@ def dataset_history():
 @dataset_bp.post("/api/datasets/detect")
 def detect_datasets():
     """Detects transaction and reference datasets before dual AML/Fraud scoring."""
+    from backend.fraud.processor import validate_frame_relations
+
     frames, files, error, status = _read_upload_frames(request.files.getlist("files"))
     if error:
         return jsonify({"ok": False, "error": error}), status
@@ -258,6 +260,15 @@ def detect_datasets():
         for item in files
         if not item["validation"]["ok"]
     ]
+    relational_summary = validate_frame_relations(frames)
+    if not relational_summary["overall_valid"]:
+        invalid_relations = [
+            f"{check['relationship']}: {check['unmatched_count']} tidak cocok "
+            f"(contoh: {', '.join(check['unmatched_examples']) or 'tanpa ID'})"
+            for check in relational_summary["checks"]
+            if check["unmatched_count"]
+        ]
+        invalid_files.append("Relasi data: " + "; ".join(invalid_relations))
     can_execute = (has_tx or has_fraud_4) and not invalid_files
     if has_tx and not invalid_files:
         pipeline_mode = "DUAL"
@@ -279,12 +290,13 @@ def detect_datasets():
             "detected_type": item["dataset_type"],
             "is_valid": item["validation"]["ok"],
             "missing_columns": item["validation"]["errors"],
+            "warnings": item["validation"]["warnings"],
             "row_count": item["row_count"],
         } for item in files],
         "pipeline_mode": pipeline_mode,
         "can_execute": can_execute,
         "validation_reason": reason,
-        "relational_summary": {"overall_valid": can_execute},
+        "relational_summary": relational_summary,
     })
 
 
@@ -539,6 +551,8 @@ def unified_upload():
             "error": "Pemrosesan AML dan Fraud harus dijalankan saat upload; nonaktifkan opsi upload tanpa scoring tidak didukung.",
         }), 400
 
+    from backend.fraud.processor import validate_frame_relations
+
     frames, files, error, status = _read_upload_frames(request.files.getlist("files"))
     if error:
         return jsonify({"ok": False, "error": error}), status
@@ -555,6 +569,18 @@ def unified_upload():
     ]
     if validation_errors:
         return jsonify({"ok": False, "error": "Data tidak valid: " + " | ".join(validation_errors)}), 400
+    relational_summary = validate_frame_relations(frames)
+    if not relational_summary["overall_valid"]:
+        mismatches = [
+            f"{check['relationship']}: {check['unmatched_count']} ID tidak ditemukan"
+            for check in relational_summary["checks"]
+            if check["unmatched_count"]
+        ]
+        return jsonify({
+            "ok": False,
+            "error": "Relasi antar-file tidak valid: " + " | ".join(mismatches),
+            "relational_summary": relational_summary,
+        }), 400
 
     batch_id = f"FCIP-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:8].upper()}"
     dataset_name = (request.form.get("dataset_name") or "FCIP Unified Batch").strip()[:80]
@@ -763,11 +789,20 @@ def upload_fraud():
         for upload in uploaded_files
         if upload.filename
     }
+    from backend.fraud.processor import validate_frame_relations
+
     frames, _, error, status = _read_upload_frames(uploaded_files, type_overrides)
     if error:
         return jsonify({"ok": False, "error": error}), status
     if "transaction" not in frames:
         return jsonify({"ok": False, "error": "Dataset transaksi ('transaction') wajib disertakan dalam upload Fraud."}), 400
+    relational_summary = validate_frame_relations(frames)
+    if not relational_summary["overall_valid"]:
+        return jsonify({
+            "ok": False,
+            "error": "Relasi antar-file tidak valid.",
+            "relational_summary": relational_summary,
+        }), 400
 
     batch_name = (request.form.get("dataset_name") or "Fraud Dataset Batch").strip()[:80]
     try:
