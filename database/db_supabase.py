@@ -1,33 +1,39 @@
-"""Supabase (PostgreSQL) database connection manager for FCIP Backend.
+"""Supabase (PostgreSQL) database connection manager for database/ scripts.
 
-Drop-in counterpart to backend/utils/db.py using psycopg (v3) or psycopg2
-with dictionary-style rows matching PyMySQL DictCursor.
+Standalone counterpart to database/db.py using psycopg (v3) or psycopg2.
 """
 from __future__ import annotations
 
+import os
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional
 
-from backend.config.settings_supabase import (
-    DATABASE_URL,
-    DB_HOST,
-    DB_NAME,
-    DB_PASSWORD,
-    DB_PORT,
-    DB_SSLMODE,
-    DB_USER,
-)
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+
+supabase_env_path = ROOT / ".env.supabase"
+if supabase_env_path.exists():
+    load_dotenv(supabase_env_path)
+
+env_path = ROOT / ".env"
+if env_path.exists():
+    load_dotenv(env_path, override=True)
+
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+DB_HOST = os.getenv("DB_HOST", "db.nxwhemafhfvvppxsiqoo.supabase.co")
+DB_PORT = int(os.getenv("DB_PORT", "5432"))
+DB_NAME = os.getenv("DB_NAME", "postgres")
+DB_USER = os.getenv("DB_USER", "postgres")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+DB_SSLMODE = os.getenv("DB_SSLMODE", "require")
 
 _PLACEHOLDER_PW = "[YOUR-DATABASE-PASSWORD]"
 
 
-def _has_valid_url(url: str) -> bool:
-    return bool(url and _PLACEHOLDER_PW not in url)
-
-
 def _connect_params(include_db: bool = True) -> Dict[str, Any]:
-    """Build PostgreSQL connection parameters from settings."""
-    if include_db and _has_valid_url(DATABASE_URL):
+    if include_db and DATABASE_URL and _PLACEHOLDER_PW not in DATABASE_URL:
         return {"conninfo": DATABASE_URL}
 
     if not DB_PASSWORD or DB_PASSWORD == _PLACEHOLDER_PW:
