@@ -236,8 +236,27 @@ def validate_single_frame(df: pd.DataFrame, dataset_type: str) -> Dict[str, Any]
             invalid_amt = int((~np.isfinite(amt)).sum())
             if invalid_amt > 0:
                 errors.append(f"Terdapat {invalid_amt} baris nominal tidak valid pada '{amt_col}'.")
+            negative_amt = int((amt < 0).sum())
+            if negative_amt > 0:
+                errors.append(f"Terdapat {negative_amt} baris nominal negatif pada '{amt_col}'.")
+            zero_amt = int((amt == 0).sum())
+            if zero_amt > 0:
+                warnings.append(f"Terdapat {zero_amt} baris dengan nominal nol pada '{amt_col}'.")
         else:
             errors.append("Dataset transaksi harus memiliki kolom nominal (amount_idr / amount).")
+
+    foreign_keys = {
+        "transaction": ["account_id"],
+        "account": ["customer_id"],
+    }.get(dataset_type, [])
+    for column in foreign_keys:
+        actual_col = lower_map.get(column)
+        if actual_col:
+            values = df[actual_col].astype(str).str.strip()
+            missing = df[actual_col].isna() | values.str.lower().isin(["", "nan", "none", "null"])
+            missing_count = int(missing.sum())
+            if missing_count:
+                errors.append(f"Terdapat {missing_count} baris dengan foreign key '{actual_col}' kosong.")
 
     return {
         "ok": len(errors) == 0,
@@ -246,6 +265,64 @@ def validate_single_frame(df: pd.DataFrame, dataset_type: str) -> Dict[str, Any]
         "columns": cols,
         "errors": errors,
         "warnings": warnings,
+    }
+
+
+def validate_frame_relations(frames: Dict[str, pd.DataFrame]) -> Dict[str, Any]:
+    """Validate foreign-key relationships when both sides are part of the upload."""
+    normalized = {}
+    for dataset_type, frame in frames.items():
+        copy = frame.copy()
+        copy.columns = [str(column).strip().lower() for column in copy.columns]
+        normalized[dataset_type.lower()] = copy
+
+    relationships = [
+        ("account", "customer_id", "customer", "customer_id", "customer_to_account"),
+        ("transaction", "account_id", "account", "account_id", "account_to_transaction"),
+        ("transaction", "device_id", "device", "device_id", "transaction_to_device"),
+        ("transaction", "merchant_id", "merchant", "merchant_id", "transaction_to_merchant"),
+    ]
+    checks = []
+    ui_relationships = {}
+    for source_type, source_column, target_type, target_column, ui_key in relationships:
+        source = normalized.get(source_type)
+        target = normalized.get(target_type)
+        if source is None or target is None or source_column not in source or target_column not in target:
+            if source is not None:
+                ui_relationships[ui_key] = {
+                    "status": "WARNING",
+                    "message": f"File {target_type} tidak disertakan; referensi akan dicari saat scoring.",
+                }
+            continue
+
+        source_values = source[source_column].dropna().astype(str).str.strip()
+        source_values = source_values[~source_values.str.lower().isin(["", "nan", "none", "null"])]
+        target_values = target[target_column].dropna().astype(str).str.strip()
+        target_values = target_values[~target_values.str.lower().isin(["", "nan", "none", "null"])]
+        target_ids = set(target_values)
+        unmatched = source_values[~source_values.isin(target_ids)]
+        check = {
+            "relationship": f"{source_type}.{source_column} -> {target_type}.{target_column}",
+            "checked_rows": int(len(source_values)),
+            "unmatched_count": int(len(unmatched)),
+            "unmatched_examples": unmatched.drop_duplicates().head(5).tolist(),
+        }
+        checks.append(check)
+        ui_relationships[ui_key] = {
+            "status": "ERROR" if len(unmatched) else "OK",
+            "message": (
+                f"{len(unmatched)} ID tidak ditemukan di file {target_type}."
+                if len(unmatched)
+                else f"{len(source_values)} ID divalidasi terhadap file {target_type}."
+            ),
+        }
+
+    overall_valid = all(check["unmatched_count"] == 0 for check in checks)
+    return {
+        "overall_valid": overall_valid,
+        "status": ("VALIDATED" if overall_valid else "INVALID") if checks else "NOT_CHECKED",
+        "checks": checks,
+        **ui_relationships,
     }
 
 
@@ -518,6 +595,15 @@ def execute_fraud_pipeline(
     now_dt = pd.Timestamp.now()
     tx["_tx_time"] = pd.to_datetime(tx["_tx_time"], errors="coerce").fillna(now_dt)
     tx["value_datetime_utc"] = tx["_tx_time"].dt.strftime("%Y-%m-%d %H:%M:%S")
+    if "direction" not in tx.columns:
+        tx["direction"] = "OUT"
+    else:
+        tx["direction"] = tx["direction"].fillna("OUT")
+    tx["_source_order"] = np.arange(len(tx))
+    from backend.services.training_data import add_history_features
+
+    tx = add_history_features(tx)
+    tx = tx.sort_values("_source_order", kind="mergesort").drop(columns=["_source_order"])
 
     conn = get_raw_connection(include_db=True)
     try:
@@ -701,13 +787,13 @@ def execute_fraud_pipeline(
             tx["device_age_days"] = _get_num_series(tx, "device_age_days", 90.0)
             tx["merchant_age_days"] = _get_num_series(tx, "merchant_age_days", 120.0)
             tx["merchant_outlet_count"] = _get_num_series(tx, "outlet_count", 1.0)
-            tx["prior_tx_count_1h"] = _get_num_series(tx, "prior_tx_count_1h", 1.0)
-            tx["prior_tx_count_24h"] = _get_num_series(tx, "prior_tx_count_24h", 3.0)
-            tx["prior_amount_idr_1h"] = _get_num_series(tx, "prior_amount_idr_1h", tx["amount_idr"] * 0.5)
-            tx["prior_amount_idr_24h"] = _get_num_series(tx, "prior_amount_idr_24h", tx["amount_idr"] * 1.5)
+            tx["prior_tx_count_1h"] = _get_num_series(tx, "prior_tx_count_1h", 0.0)
+            tx["prior_tx_count_24h"] = _get_num_series(tx, "prior_tx_count_24h", 0.0)
+            tx["prior_amount_idr_1h"] = _get_num_series(tx, "prior_amount_idr_1h", 0.0)
+            tx["prior_amount_idr_24h"] = _get_num_series(tx, "prior_amount_idr_24h", 0.0)
             tx["prior_in_amount_idr_24h"] = _get_num_series(tx, "prior_in_amount_idr_24h", 0.0)
-            tx["prior_out_amount_idr_24h"] = _get_num_series(tx, "prior_out_amount_idr_24h", tx["amount_idr"])
-            tx["minutes_since_previous_tx"] = _get_num_series(tx, "minutes_since_previous_tx", 45.0)
+            tx["prior_out_amount_idr_24h"] = _get_num_series(tx, "prior_out_amount_idr_24h", 0.0)
+            tx["minutes_since_previous_tx"] = _get_num_series(tx, "minutes_since_previous_tx", 0.0)
 
             # Default categoricals
             defaults = {
@@ -744,6 +830,13 @@ def execute_fraud_pipeline(
             if not MODEL_PATH.exists():
                 return {"ok": False, "error": f"Model Fraud ML tidak ditemukan di {MODEL_PATH}."}
 
+            cur.execute(
+                """SELECT rule_id, rule_name, condition_type, threshold_value,
+                          parameters_json, score_boost
+                   FROM monitoring_rules WHERE enabled = 1"""
+            )
+            configured_rules = cur.fetchall() or []
+
             model = joblib.load(MODEL_PATH)
             scores_matrix = model.predict_proba(tx[FRAUD_FEATURES])
             classes = list(model.classes_)
@@ -759,8 +852,7 @@ def execute_fraud_pipeline(
             alert_reasons = []
 
             for row_dict, ml_score in zip(tx_records, ml_scores):
-                rules = FraudDetector.evaluate_rules(row_dict)
-                rule_score = FraudDetector.compute_fraud_score(row_dict)
+                rules, rule_score = FraudDetector.evaluate_configured_rules(row_dict, configured_rules)
                 # Combine ML probability and rules
                 score = max(float(ml_score), float(rule_score))
                 level = compute_risk_level(score)
@@ -790,6 +882,9 @@ def execute_fraud_pipeline(
                 tx_insert_rows.append((
                     str(r.get("transaction_id")),
                     str(r.get("account_id")),
+                    _db_value_or_none(r.get("counterparty_id")),
+                    _db_value_or_none(r.get("merchant_id")),
+                    _db_value_or_none(r.get("device_id")),
                     str(r.get("direction") or "OUT"),
                     float(r.get("amount_idr") or 0.0),
                     float(r.get("fx_rate_reference") or 1.0),
@@ -801,10 +896,16 @@ def execute_fraud_pipeline(
                 ))
             cur.executemany("""
                 INSERT INTO transactions (
-                    transaction_id, account_id, direction, amount_idr, fx_rate_reference,
+                    transaction_id, account_id, counterparty_id, merchant_id, device_id,
+                    direction, amount_idr, fx_rate_reference,
                     value_datetime_utc, channel, transaction_type, counterparty_country, batch_id
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON DUPLICATE KEY UPDATE amount_idr=VALUES(amount_idr), batch_id=VALUES(batch_id)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    counterparty_id=VALUES(counterparty_id),
+                    merchant_id=VALUES(merchant_id),
+                    device_id=VALUES(device_id),
+                    amount_idr=VALUES(amount_idr),
+                    batch_id=VALUES(batch_id)
             """, tx_insert_rows)
 
             # Insert Fraud Predictions (batch-scoped ID so multi-batch uploads never overwrite batch linkage)
