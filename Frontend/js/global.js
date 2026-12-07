@@ -38,31 +38,31 @@ const ROLE_CONFIG = {
     label: 'Administrator',
     badge: 'ROLE: ADMIN',
     badgeClass: 'cyan',
-    allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'operations', 'reporting', 'governance'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'operations', 'reporting', 'governance'],
   },
   analyst: {
     label: 'Analyst',
     badge: 'ROLE: ANALYST',
     badgeClass: 'green',
-    allowedViews: ['dashboard', 'alerts', 'rules'],
+    allowedViews: ['dashboard', 'alerts'],
   },
   investigator: {
     label: 'Investigator',
     badge: 'ROLE: INVESTIGATOR',
     badgeClass: 'blue',
-    allowedViews: ['dashboard', 'alerts', 'rules', 'cases', 'reporting'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'reporting'],
   },
   supervisor: {
     label: 'Supervisor',
     badge: 'ROLE: SUPERVISOR',
     badgeClass: 'amber',
-    allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'operations', 'reporting'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'operations', 'reporting'],
   },
   auditor: {
     label: 'Compliance Auditor',
     badge: 'ROLE: AUDITOR (READ-ONLY)',
     badgeClass: 'amber',
-    allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'operations', 'reporting', 'governance'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'operations', 'reporting', 'governance'],
   },
 };
 
@@ -99,7 +99,6 @@ function getViewForPath(pathname) {
   if (path === '/operations' || path === '/data-operations') return 'operations';
   if (path === '/reporting') return 'reporting';
   if (path === '/governance') return 'governance';
-  if (path === '/rules') return 'rules';
   return null;
 }
 
