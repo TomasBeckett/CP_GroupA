@@ -26,10 +26,20 @@ AML_DIR = DATASET_DIR / "aml"
 FRAUD_DIR = DATASET_DIR / "fraud"
 
 # Dynamic Staging Uploads
-STAGING_DIR = TRANSACTION_DIR / "staging_uploads"
-if not STAGING_DIR.exists() and (PROJECT_ROOT / "data" / "staging_uploads").exists():
-    STAGING_DIR = PROJECT_ROOT / "data" / "staging_uploads"
-REGISTRY_PATH = STAGING_DIR / "dataset_registry.json"
+FCIP_DATA_DIR = os.getenv("FCIP_DATA_DIR")
+if FCIP_DATA_DIR:
+    PERSISTENT_DATA_DIR = Path(FCIP_DATA_DIR).expanduser()
+    STAGING_DIR = PERSISTENT_DATA_DIR / "staging_uploads"
+    REGISTRY_PATH = STAGING_DIR / "dataset_registry.json"
+    SCORED_PATH = PERSISTENT_DATA_DIR / "fcip_scored_transactions.csv"
+else:
+    STAGING_DIR = TRANSACTION_DIR / "staging_uploads"
+    if not STAGING_DIR.exists() and (PROJECT_ROOT / "data" / "staging_uploads").exists():
+        STAGING_DIR = PROJECT_ROOT / "data" / "staging_uploads"
+    REGISTRY_PATH = STAGING_DIR / "dataset_registry.json"
+    SCORED_PATH = TRANSACTION_DIR / "fcip_scored_transactions.csv"
+    if not SCORED_PATH.exists():
+        SCORED_PATH = PROJECT_ROOT / "data" / "fcip_scored_transactions.csv"
 
 # Models Directory
 MODELS_DIR = BACKEND_DIR / "models"
@@ -74,10 +84,6 @@ if not METRICS_PATH.exists():
     METRICS_PATH = AML_MODELS_DIR / "AML_RANDOM_FOREST_METRICS.json"
 if not METRICS_PATH.exists():
     METRICS_PATH = PROJECT_ROOT / "models" / "fcip_model_metrics.json"
-
-SCORED_PATH = TRANSACTION_DIR / "fcip_scored_transactions.csv"
-if not SCORED_PATH.exists():
-    SCORED_PATH = PROJECT_ROOT / "data" / "fcip_scored_transactions.csv"
 
 # Dataset file locations
 TX_FILE = TRANSACTION_DIR / "FCIP_Transaction_350000_FK_FIXED.csv"
