@@ -17,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from flask import Flask, jsonify
 
 from backend.config.paths import FRONTEND_DIR
+from backend.config.settings import MAX_CONTENT_LENGTH
 from backend.routes.auth_routes import auth_bp
 from backend.routes.dashboard_routes import dashboard_bp
 from backend.routes.dataset_routes import dataset_bp
@@ -30,13 +31,14 @@ app = Flask(
     static_url_path="/static"
 )
 app.config["JSON_SORT_KEYS"] = False
-app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB max payload
+app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
 
 
 @app.errorhandler(413)
 def upload_too_large(_error):
     """Handles payload too large errors for uploaded batches."""
-    return jsonify({"ok": False, "error": "Ukuran file melebihi batas 50 MB."}), 413
+    limit_mb = max(1, (MAX_CONTENT_LENGTH + 1024 * 1024 - 1) // (1024 * 1024))
+    return jsonify({"ok": False, "error": f"Ukuran file melebihi batas {limit_mb} MB."}), 413
 
 
 @app.after_request
