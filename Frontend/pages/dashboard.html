@@ -36,6 +36,7 @@
         <a href="/alerts" class="btn">Alert Queue</a>
       </div>
     </div>
+    <div class="demo-note" id="roleScopeNotice" aria-live="polite"></div>
 
     <!-- B. DUAL DATASET SELECTOR (FRAUD & AML) -->
     <div id="globalDatasetSelectorContainer"></div>
@@ -134,7 +135,7 @@
               <h2>Fraud Trend Telemetry</h2>
               <p>Volume flagged anomaly events pada batch terpilih</p>
             </div>
-            <button class="subtle-action" data-go="reporting" style="font-size:10px;color:var(--accent);cursor:pointer">Report ↗</button>
+            <button class="subtle-action" data-go="reporting" data-roles="admin,supervisor,investigator,auditor" style="font-size:10px;color:var(--accent);cursor:pointer">Report ↗</button>
           </div>
           <div id="fraudTrendChartWrap" class="chart-wrap" style="height:160px">
             <svg viewBox="0 0 620 210" role="img" aria-label="Grafik tren volume alert" preserveAspectRatio="none">
@@ -274,7 +275,7 @@
               <h2>AML Trend Telemetry</h2>
               <p>Volume flagged AML activities pada batch aktif</p>
             </div>
-            <button class="subtle-action" data-go="reporting" style="font-size:10px;color:var(--accent);cursor:pointer">Report ↗</button>
+            <button class="subtle-action" data-go="reporting" data-roles="admin,supervisor,investigator,auditor" style="font-size:10px;color:var(--accent);cursor:pointer">Report ↗</button>
           </div>
           <div id="amlTrendChartWrap" class="chart-wrap" style="height:160px">
             <svg viewBox="0 0 620 210" role="img" aria-label="Grafik tren volume alert" preserveAspectRatio="none">
