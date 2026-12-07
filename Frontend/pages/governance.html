@@ -12,7 +12,7 @@
       <h1 class="page-title">Governance <em>&amp; Compliance</em></h1>
       <p class="page-subtitle">User administration, Role-Based Access Control (RBAC), operator approvals, and immutable compliance audit logs.</p>
     </div>
-    <button class="btn" id="addUserBtn">Add User Account</button>
+    <button class="btn" id="addUserBtn" data-roles="admin">Add User Account</button>
   </div>
   <div class="tabs" id="governanceTabs">
     <button class="tab active" data-gov-tab="users">Users &amp; Roles</button>
@@ -52,6 +52,52 @@
         <div id="gov-audit" class="gov-pane" hidden><section class="panel"><div class="panel-head"><div><h2>Compliance Audit Log</h2><p>Catatan audit permanen untuk semua interaksi, login, dan keputusan sistem.</p></div><button class="btn secondary small" id="exportAuditBtn">Export Log</button></div><div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Actor</th><th>Event</th><th>Target</th><th>Result</th></tr></thead><tbody id="auditBody"></tbody></table></div></section></div>
         <div class="footer-note">Sistem tata kelola dan RBAC terintegrasi dengan backend Flask dan Supabase Authentication.</div>
       </section>
+
+      <!-- ADD USER ACCOUNT MODAL -->
+      <div class="modal-backdrop" id="addUserModalBackdrop" style="display:none" role="dialog" aria-modal="true" aria-labelledby="addUserModalTitle">
+        <form class="modal" id="addUserForm">
+          <h2 id="addUserModalTitle">Add User Account</h2>
+          <p>Buat akun operator baru dan tetapkan peran akses RBAC secara langsung.</p>
+          <div id="addUserError" style="display:none;margin-bottom:12px;padding:8px 10px;border-radius:6px;background:var(--red-bg);border:1px solid var(--red-border);color:var(--red);font-size:12px"></div>
+          <div class="modal-fields">
+            <label class="field-label" style="display:block;margin-bottom:12px;font-size:12px">
+              <span style="display:block;margin-bottom:4px;color:var(--text-muted)">Nama Lengkap</span>
+              <input type="text" class="field-input" id="addUserFullName" name="full_name" required placeholder="Contoh: Budi Santoso" style="width:100%;padding:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text)">
+            </label>
+            <label class="field-label" style="display:block;margin-bottom:12px;font-size:12px">
+              <span style="display:block;margin-bottom:4px;color:var(--text-muted)">Email Institusi</span>
+              <input type="email" class="field-input" id="addUserEmail" name="email" required placeholder="nama@fcip.id" style="width:100%;padding:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text)">
+            </label>
+            <label class="field-label" style="display:block;margin-bottom:12px;font-size:12px">
+              <span style="display:block;margin-bottom:4px;color:var(--text-muted)">Kata Sandi (min. 6 karakter)</span>
+              <input type="password" class="field-input" id="addUserPassword" name="password" minlength="6" required placeholder="Minimal 6 karakter" style="width:100%;padding:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text)">
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <label class="field-label" style="display:block;margin-bottom:4px;font-size:12px">
+                <span style="display:block;margin-bottom:4px;color:var(--text-muted)">Role</span>
+                <select class="field-select" id="addUserRole" name="role" style="width:100%;padding:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text)">
+                  <option value="analyst">Analyst</option>
+                  <option value="investigator">Investigator</option>
+                  <option value="supervisor">Supervisor</option>
+                  <option value="auditor">Compliance Auditor</option>
+                  <option value="admin">Administrator</option>
+                </select>
+              </label>
+              <label class="field-label" style="display:block;margin-bottom:4px;font-size:12px">
+                <span style="display:block;margin-bottom:4px;color:var(--text-muted)">Status Awal</span>
+                <select class="field-select" id="addUserStatus" name="status" style="width:100%;padding:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text)">
+                  <option value="Active">Active (Langsung Aktif)</option>
+                  <option value="Pending">Pending (Menunggu Approval)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn secondary" id="cancelAddUserBtn">Batal</button>
+            <button type="submit" class="btn" id="submitAddUserBtn">Simpan Akun</button>
+          </div>
+        </form>
+      </div>
 {% endblock %}
 
 {% block extra_js %}

@@ -226,10 +226,10 @@
         <span class="nav-icon">◻</span>Dashboard
       </a>
       <a class="nav-item {% if active_page == 'alerts' %}active{% endif %}" href="/alerts" data-view="alerts" data-roles="admin,analyst,investigator,supervisor,auditor">
-        <span class="nav-icon">◎</span>Alert Queue<span class="nav-count" id="navAlertCount">24</span>
+        <span class="nav-icon">◎</span>Alert Queue<span class="nav-count" id="navAlertCount">0</span>
       </a>
       <a class="nav-item {% if active_page == 'cases' %}active{% endif %}" href="/cases" data-view="cases" data-roles="admin,investigator,supervisor,auditor">
-        <span class="nav-icon">◫</span>Case Management<span class="nav-count">8</span>
+        <span class="nav-icon">◫</span>Case Management<span class="nav-count" id="navCaseCount">0</span>
       </a>
       <!-- Rule Management hidden from UI navigation as per directive; internal audit endpoints preserved -->
       <a class="nav-item {% if active_page == 'operations' %}active{% endif %}" href="/operations" data-view="operations" data-roles="admin,supervisor,auditor">

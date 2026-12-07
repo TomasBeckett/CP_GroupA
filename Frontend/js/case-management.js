@@ -287,7 +287,10 @@ async function loadCasesFromApi() {
 
       // Update KPI Cards
       const elActive = $('#caseStatActive');
-      if (elActive) elActive.textContent = stats.active_cases ?? dbCases.filter(c => c.status !== 'CLOSED').length;
+      const activeCount = stats.active_cases ?? dbCases.filter(c => !['CLOSED', 'REJECTED'].includes((c.status || '').toUpperCase())).length;
+      if (elActive) elActive.textContent = activeCount;
+      const navCaseCount = $('#navCaseCount');
+      if (navCaseCount) navCaseCount.textContent = new Intl.NumberFormat('id-ID').format(Number(activeCount) || 0);
 
       const elHigh = $('#caseStatHighRisk');
       if (elHigh) elHigh.textContent = stats.high_critical_risk ?? dbCases.filter(c => ['CRITICAL', 'HIGH'].includes((c.risk || '').toUpperCase())).length;

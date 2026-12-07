@@ -272,6 +272,98 @@ window.toggleUserStatus = async function(userId, currentStatus) {
 document.addEventListener('DOMContentLoaded', () => {
   loadGovernanceData();
 
+  // Add User Modal wiring
+  const addUserBackdrop = document.getElementById('addUserModalBackdrop');
+  const addUserForm = document.getElementById('addUserForm');
+  const addUserError = document.getElementById('addUserError');
+  const submitAddUserBtn = document.getElementById('submitAddUserBtn');
+
+  function openAddUserModal() {
+    if (!addUserBackdrop) return;
+    if (addUserForm) addUserForm.reset();
+    if (addUserError) {
+      addUserError.style.display = 'none';
+      addUserError.textContent = '';
+    }
+    addUserBackdrop.style.display = 'flex';
+    document.getElementById('addUserFullName')?.focus();
+  }
+
+  function closeAddUserModal() {
+    if (addUserBackdrop) addUserBackdrop.style.display = 'none';
+  }
+
+  document.getElementById('addUserBtn')?.addEventListener('click', openAddUserModal);
+  document.getElementById('cancelAddUserBtn')?.addEventListener('click', closeAddUserModal);
+  addUserBackdrop?.addEventListener('click', (e) => {
+    if (e.target === addUserBackdrop) closeAddUserModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && addUserBackdrop && addUserBackdrop.style.display === 'flex') {
+      closeAddUserModal();
+    }
+  });
+
+  addUserForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (addUserError) {
+      addUserError.style.display = 'none';
+      addUserError.textContent = '';
+    }
+
+    const fullName = (document.getElementById('addUserFullName')?.value || '').trim();
+    const email = (document.getElementById('addUserEmail')?.value || '').trim();
+    const password = document.getElementById('addUserPassword')?.value || '';
+    const role = document.getElementById('addUserRole')?.value || 'analyst';
+    const status = document.getElementById('addUserStatus')?.value || 'Active';
+
+    const origLabel = submitAddUserBtn ? submitAddUserBtn.textContent : 'Simpan Akun';
+    if (submitAddUserBtn) {
+      submitAddUserBtn.disabled = true;
+      submitAddUserBtn.textContent = 'Menyimpan...';
+    }
+
+    try {
+      const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ full_name: fullName, email, password, role, status })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) {
+        const msg = (data && data.error) ? data.error : `Gagal membuat akun (HTTP ${res.status}).`;
+        if (addUserError) {
+          addUserError.textContent = msg;
+          addUserError.style.display = 'block';
+        } else {
+          alert(msg);
+        }
+        return;
+      }
+
+      closeAddUserModal();
+      if (typeof toast === 'function') toast(data.message || 'Akun pengguna berhasil ditambahkan.', 'ok');
+      await loadGovernanceData();
+    } catch (err) {
+      const msg = 'Gagal tersambung ke server.';
+      if (addUserError) {
+        addUserError.textContent = msg;
+        addUserError.style.display = 'block';
+      } else {
+        alert(msg);
+      }
+    } finally {
+      if (submitAddUserBtn) {
+        submitAddUserBtn.disabled = false;
+        submitAddUserBtn.textContent = origLabel;
+      }
+    }
+  });
+
   // Search filter
   document.getElementById('userSearch')?.addEventListener('input', renderGovernanceUsers);
 

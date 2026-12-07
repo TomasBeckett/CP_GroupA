@@ -581,6 +581,9 @@ async function executeUnifiedUpload() {
       renderStagedFiles();
       loadUnifiedHistory();
       loadExistingAmlDatasets();
+      if (window.FCIP_GLOBAL && typeof window.FCIP_GLOBAL.syncWorkspaceBadges === 'function') {
+        window.FCIP_GLOBAL.syncWorkspaceBadges();
+      }
     } else {
       throw res;
     }

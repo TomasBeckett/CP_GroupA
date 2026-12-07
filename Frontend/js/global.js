@@ -68,6 +68,61 @@ const ROLE_CONFIG = {
 
 let currentUser = null;
 let authToken = null;
+let lastWorkspaceBadges = { alert_accounts: 0, active_cases: 0, pending_users: 0 };
+
+function applyWorkspaceBadges(data) {
+  if (!data) return;
+  const alertAccounts = Number(data.alert_accounts) || 0;
+  const activeCases = Number(data.active_cases) || 0;
+  const pendingUsers = Number(data.pending_users) || 0;
+  lastWorkspaceBadges = {
+    alert_accounts: alertAccounts,
+    active_cases: activeCases,
+    pending_users: pendingUsers
+  };
+
+  const fmt = (n) => new Intl.NumberFormat('id-ID').format(n);
+  const navAlert = document.getElementById('navAlertCount');
+  if (navAlert) navAlert.textContent = fmt(alertAccounts);
+
+  const navCase = document.getElementById('navCaseCount');
+  if (navCase) navCase.textContent = fmt(activeCases);
+
+  const navPending = document.getElementById('navPendingCount');
+  if (navPending) {
+    const isAdmin = getCurrentRoleKey() === 'admin';
+    navPending.style.display = (isAdmin && pendingUsers > 0) ? 'inline-block' : 'none';
+    navPending.textContent = fmt(pendingUsers);
+  }
+
+  const notifyDot = document.querySelector('#notificationButton .notify-dot');
+  if (notifyDot) {
+    const hasActivity = alertAccounts > 0 || activeCases > 0 || (getCurrentRoleKey() === 'admin' && pendingUsers > 0);
+    notifyDot.style.display = hasActivity ? 'block' : 'none';
+  }
+}
+
+async function syncWorkspaceBadges() {
+  const token = authToken || localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
+  const isLoggedOut = localStorage.getItem('fcip_logged_out') === '1' || sessionStorage.getItem('fcip_logged_out') === '1';
+  if (!token || isLoggedOut) return;
+
+  try {
+    const res = await fetch('/api/workspace/badges', {
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.ok) {
+      applyWorkspaceBadges(data);
+    }
+  } catch (err) {
+    // Ignore transient network errors for background badge sync
+  }
+}
 
 function normalizeRoleKey(rawRole) {
   const role = String(rawRole || 'analyst').trim().toLowerCase();
@@ -418,7 +473,22 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Check stored session
-  syncInitialSessionUI();
+  if (syncInitialSessionUI()) {
+    syncWorkspaceBadges();
+  }
+
+  $('#notificationButton')?.addEventListener('click', async () => {
+    await syncWorkspaceBadges();
+    const { alert_accounts, active_cases, pending_users } = lastWorkspaceBadges;
+    const parts = [
+      `${alert_accounts} akun alert kritis`,
+      `${active_cases} kasus aktif`,
+    ];
+    if (getCurrentRoleKey() === 'admin') {
+      parts.push(`${pending_users} registrasi menunggu`);
+    }
+    toast(`Notifikasi Workspace: ${parts.join(' · ')}`, 'info');
+  });
 
   // Auth login form
   const loginForm = $('#loginForm');
@@ -436,6 +506,7 @@ document.addEventListener('DOMContentLoaded', () => {
           saveAuth(res.token, res.user, remember);
           hideAuthScreen();
           updateUserUI();
+          syncWorkspaceBadges();
           toast(`Selamat datang, ${res.user.full_name || res.user.role}!`, 'ok');
           if (typeof window.onAuthSuccess === 'function') {
             window.onAuthSuccess();
@@ -653,6 +724,7 @@ window.FCIP_GLOBAL = {
   openModal,
   closeModal,
   toast,
+  syncWorkspaceBadges,
   rupiah,
   idr,
   escapeHtml
