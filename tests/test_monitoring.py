@@ -162,6 +162,83 @@ class MonitoringRouteTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_monitoring_rules_are_persisted_and_admin_only_to_change(self):
+        updates = []
+
+        class Cursor:
+            def execute(self, sql, params=None):
+                if sql.lstrip().startswith("UPDATE monitoring_rules"):
+                    updates.append((sql, params))
+                    return 1
+                raise AssertionError(f"Unexpected SQL: {sql}")
+
+            def fetchone(self):
+                return {"rule_id": "RULE-1"}
+
+        @contextmanager
+        def fake_db_cursor(commit=False):
+            yield Cursor()
+
+        with patch("backend.routes.monitoring_routes.get_db_cursor", fake_db_cursor), \
+                patch("backend.routes.monitoring_routes.record_audit_log"):
+            forbidden = self.client.put(
+                "/api/monitoring/rules/RULE-1",
+                json={"enabled": False},
+                headers=self.auth("analyst"),
+            )
+            updated = self.client.put(
+                "/api/monitoring/rules/RULE-1",
+                json={"enabled": False, "threshold_value": 25000000},
+                headers=self.auth("admin"),
+            )
+
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(len(updates), 1)
+        self.assertIn("enabled = %s", updates[0][0])
+        self.assertIn("threshold_value = %s", updates[0][0])
+
+    def test_entity_risk_endpoint_returns_aggregated_customer_scores(self):
+        class Cursor:
+            def execute(self, sql, params=None):
+                self.query = sql
+                self.params = params
+
+            def fetchall(self):
+                return [{
+                    "entity_id": "C-1",
+                    "entity_name": "Example Customer",
+                    "transaction_count": 3,
+                    "suspicious_count": 1,
+                    "total_amount_idr": 125000,
+                    "average_risk_score": 0.3,
+                    "maximum_risk_score": 0.8,
+                }]
+
+        @contextmanager
+        def fake_db_cursor(commit=False):
+            yield Cursor()
+
+        with patch("backend.routes.monitoring_routes.get_db_cursor", fake_db_cursor):
+            response = self.client.get(
+                "/api/monitoring/entity-risk?entity_type=customer",
+                headers=self.auth("analyst"),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        entity = response.get_json()["entities"][0]
+        self.assertEqual(entity["entity_id"], "C-1")
+        self.assertEqual(entity["transaction_count"], 3)
+        self.assertEqual(entity["maximum_risk_score"], 0.8)
+
+    def test_entity_risk_endpoint_validates_dimensions(self):
+        response = self.client.get(
+            "/api/monitoring/entity-risk?entity_type=screening",
+            headers=self.auth("analyst"),
+        )
+
+        self.assertEqual(response.status_code, 400)
+
     def test_graph_can_use_latest_scored_dataset(self):
         scored = pd.DataFrame([
             {
