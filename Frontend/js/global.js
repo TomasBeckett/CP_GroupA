@@ -44,13 +44,13 @@ const ROLE_CONFIG = {
     label: 'Analyst',
     badge: 'ROLE: ANALYST',
     badgeClass: 'green',
-    allowedViews: ['dashboard', 'alerts'],
+    allowedViews: ['dashboard', 'alerts', 'rules'],
   },
   investigator: {
     label: 'Investigator',
     badge: 'ROLE: INVESTIGATOR',
     badgeClass: 'blue',
-    allowedViews: ['dashboard', 'alerts', 'cases', 'reporting'],
+    allowedViews: ['dashboard', 'alerts', 'rules', 'cases', 'reporting'],
   },
   supervisor: {
     label: 'Supervisor',
