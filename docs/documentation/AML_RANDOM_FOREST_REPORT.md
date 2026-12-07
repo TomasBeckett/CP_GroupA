@@ -1,43 +1,39 @@
 # Laporan Evaluasi Model AML (Random Forest)
 
-## 1. Ringkasan Eksekutif
-Model AML (*Anti-Money Laundering*) telah dilatih ulang menggunakan algoritma **Supervised Random Forest Classifier** dengan regularisasi parameter untuk mencegah *overfitting* dan menekan tingkat *False Positive* pada transaksi nasabah normal. Model dievaluasi menggunakan pemisahan kronologis (*chronological split*) untuk menjamin tidak adanya kebocoran data (*data leakage*).
+## Ringkasan
 
-## 2. Spesifikasi Model & Hyperparameter
+Benchmark model Random Forest dihitung pada 19.067 transaksi held-out dengan pemisahan kronologis 80/20 dan threshold 0.50. Dataset bersifat sintetis; hasil ini tidak membuktikan performa pada transaksi produksi.
+
+## Spesifikasi
+
 - **Algoritma:** `sklearn.ensemble.RandomForestClassifier`
-- **Fitur Input:** 46 Fitur Relasional (20 Fitur Numerik & 26 Fitur Kategorikal)
-- **Estimators:** 150 trees
-- **Max Depth:** 10 (Dibatasi dari 16 untuk mencegah *overfitting*)
-- **Min Samples Leaf:** 4 (Menjamin stabilitas setiap simpul daun)
-- **Min Samples Split:** 10
-- **Class Weight:** `balanced`
-- **Pemisahan Data:** 80% Transaksi Awal (*Train*) / 20% Transaksi Akhir (*Test*)
+- **Fitur:** 46 fitur relasional
+- **Hyperparameter:** 150 estimator, max depth 10, min samples leaf 4, min samples split 10, class weight `balanced`
+- **Train/test:** 76.265 / 19.067 transaksi
+- **Train/test ROC-AUC:** 0.8976 / 0.8458 (gap 0.0518)
 
-## 3. Verifikasi Overfitting (Train vs Test Gap)
-Tingkat generalisasi model diverifikasi dengan membandingkan metrik data latih (*in-sample*) dan data uji (*out-of-sample*):
+## Hasil held-out test
 
-| Metrik Evaluasi | Data Latih (Train) | Data Uji (Test) | Selisih (Gap) | Status Generalisasi |
-|---|---:|---:|---:|:---:|
-| **ROC-AUC** | **0.8976** | **0.8458** | **0.0518** | **Sangat Baik ($< 0.05$)** |
-| **F1-Score (SUSPICIOUS)** | **0.4887** | **0.4632** | **0.0255** | **Sangat Baik** |
-
-## 4. Evaluasi Kinerja per Kelas (Held-out Test)
-Performa pada 20% transaksi held-out:
-
-| Kelas Transaksi | Precision | Recall | F1-Score | Support (Baris Uji) |
+| Kelas | Precision | Recall | F1 | Support |
 |---|---:|---:|---:|---:|
-| **NORMAL** | **0.9617** | **0.8372** | **0.8952** | 17,056 |
-| **SUSPICIOUS** | **0.3419** | **0.7176** | **0.4632** | 2,011 |
-| **Akurasi Global** | - | - | **0.8246** | 19,067 |
+| NORMAL | 0.9617 | 0.8372 | 0.8952 | 17.056 |
+| SUSPICIOUS | 0.3419 | 0.7176 | 0.4632 | 2.011 |
 
-## 5. Confusion Matrix (Held-out Test)
-Urutan baris: Aktual [NORMAL, SUSPICIOUS] | Kolom: Prediksi [NORMAL, SUSPICIOUS]
+- **ROC-AUC:** 0.8458
+- **PR-AUC:** 0.5292
+- **F1 SUSPICIOUS:** 0.4632
+- **Akurasi:** 0.8246
+- **False-positive rate pada transaksi NORMAL:** 2.777 / 17.056 = **16,28%**
 
-| Aktual / Prediksi | Prediksi NORMAL | Prediksi SUSPICIOUS |
+Confusion matrix (baris aktual NORMAL/SUSPICIOUS, kolom prediksi NORMAL/SUSPICIOUS):
+
+| Aktual / Prediksi | NORMAL | SUSPICIOUS |
 |---|---:|---:|
-| **Aktual NORMAL** | 14,279 | 2,777 |
-| **Aktual SUSPICIOUS** | 568 | 1,443 |
+| NORMAL | 14.279 | 2.777 |
+| SUSPICIOUS | 568 | 1.443 |
 
-## 6. Perbandingan dengan Model Lama
-- **False Positive Rate pada Transaksi Normal:** Berhasil ditekan secara drastis (Precision NORMAL meningkat tajam dari **56.35%** pada model lama menjadi **96.17%** pada model baru).
-- **Overfitting Prevention:** Gap antara train dan test terkontrol di bawah 5.18%, membuktikan model memiliki daya generalisasi yang kokoh pada transaksi baru.
+## Interpretasi dan batasan
+
+Precision SUSPICIOUS sebesar 0.3419 berarti sekitar dua dari tiga prediksi SUSPICIOUS pada threshold ini adalah false positive pada benchmark tersebut. Recall 0.7176 menunjukkan 568 dari 2.011 transaksi SUSPICIOUS tidak tertangkap. Oleh karena itu, klaim bahwa false positive telah ditekan secara drastis atau bahwa model siap untuk penggunaan operasional tidak didukung oleh angka ini.
+
+Gap ROC-AUC 0.0518 bukan bukti bebas data leakage atau jaminan generalisasi. Sebelum penggunaan produksi, validasi pada data berlabel yang representatif, tinjau biaya false positive/negative, dan pilih threshold bersama pemilik proses.
