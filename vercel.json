@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app.py": {
+      "maxDuration": 60,
+      "includeFiles": "{Frontend/pages/**,backend/models/**,database/dataset/account/**,database/dataset/customer/**,database/dataset/device/**,data/fcip_scored_transactions.csv}",
+      "excludeFiles": "{tests/**,docs/**,database/dataset/fraud/FCIP_Fraud_Synthetic_Training.csv,database/dataset/transaction/staging_uploads/**,data/staging_uploads/**,database/dataset/transaction/FCIP_Transaction_350000_FK_FIXED.csv}"
+    }
+  }
+}
