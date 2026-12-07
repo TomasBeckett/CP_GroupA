@@ -3,14 +3,7 @@
  */
 'use strict';
 
-const rules = [
-  {id:'RULE-TRX-007',name:'Rapid Sequential Transfers',desc:'Flag chained transfers that move funds quickly across linked accounts.',category:'Velocity',threshold:'≥ 5 transfers / 15 min',active:true},
-  {id:'RULE-STR-014',name:'Structuring Pattern',desc:'Detect amounts and repeated deposits clustered near configured review thresholds.',category:'Structuring',threshold:'Pattern match > 0.78',active:true},
-  {id:'RULE-GEO-021',name:'High-Risk Destination',desc:'Prioritize outbound transfer to a configured high-risk destination list.',category:'Geographic',threshold:'Country risk ≥ High',active:true},
-  {id:'RULE-VEL-002',name:'Velocity Limit',desc:'Compare current transaction count against baseline period.',category:'Velocity',threshold:'> 8 tx / 60 min',active:true},
-  {id:'RULE-DEV-031',name:'New Device Access',desc:'Review access from a new device or unusual device profile.',category:'Device',threshold:'First-seen device',active:false},
-  {id:'RULE-SCR-009',name:'Sanctions Screening',desc:'Route possible name or entity screening matches for human validation.',category:'Screening',threshold:'Match score ≥ 0.82',active:true}
-];
+let rules = [];
 let screeningEntries = [];
 
 function canManageRules() {
@@ -51,8 +44,28 @@ function configureScreeningPermissions() {
   if (hint) hint.textContent = canManage
     ? 'Perubahan watchlist dicatat di audit log.'
     : 'Role Anda hanya dapat membaca daftar dan menjalankan pemeriksaan.';
-  const addRuleButton = $('#addRuleBtn');
-  if (addRuleButton) addRuleButton.hidden = !canManage;
+}
+
+async function loadMonitoringRules() {
+  const body = $('#rulesTableBody');
+  try {
+    const data = await API.getMonitoringRules();
+    rules = (data.rules || []).map(rule => ({
+      id: rule.rule_id,
+      name: rule.rule_name,
+      desc: rule.description,
+      category: rule.category,
+      condition: rule.condition_type,
+      thresholdValue: rule.threshold_value === null ? null : Number(rule.threshold_value),
+      parametersJson: rule.parameters_json || '{}',
+      active: Boolean(Number(rule.enabled))
+    }));
+    renderRules();
+  } catch (error) {
+    const message = error.error || 'Gagal memuat aturan monitoring.';
+    if (body) body.innerHTML = `<tr><td colspan="5">${escapeHtml(message)}</td></tr>`;
+    toast(message, 'err');
+  }
 }
 
 async function loadScreeningEntities() {
@@ -125,15 +138,20 @@ function renderRules() {
     return matchQ && matchCat;
   });
 
+  const canManage = canManageRules();
   tbody.innerHTML = filtered.map(r => `
     <tr>
       <td><strong style="color:var(--cyan)">${escapeHtml(r.id)}</strong></td>
       <td><strong>${escapeHtml(r.name)}</strong><br><small style="color:var(--text-muted)">${escapeHtml(r.desc)}</small></td>
-      <td><span class="tag ${r.category === 'Velocity' ? 'cyan' : r.category === 'Structuring' ? 'amber' : 'blue'}">${escapeHtml(r.category)}</span></td>
-      <td><code>${escapeHtml(r.threshold)}</code></td>
+      <td><span class="tag ${r.category === 'Velocity' ? 'cyan' : r.category === 'Device' ? 'amber' : 'blue'}">${escapeHtml(r.category)}</span></td>
+      <td>${r.condition === 'COUNTRY_IN'
+        ? `<input class="field" type="text" value="${escapeHtml(r.parametersJson)}" data-rule-parameters="${escapeHtml(r.id)}" aria-label="Parameters ${escapeHtml(r.name)}" ${canManage ? '' : 'disabled'}>`
+        : r.thresholdValue === null
+          ? `<code>${escapeHtml(r.condition)}</code>`
+        : `<input class="field" type="number" min="0" step="any" value="${escapeHtml(String(r.thresholdValue))}" data-rule-threshold="${escapeHtml(r.id)}" aria-label="Threshold ${escapeHtml(r.name)}" ${canManage ? '' : 'disabled'}>`}</td>
       <td>
         <label class="switch">
-          <input type="checkbox" ${r.active ? 'checked' : ''} onchange="toggleRule('${r.id}', this.checked)">
+          <input type="checkbox" data-rule-enabled="${escapeHtml(r.id)}" ${r.active ? 'checked' : ''} ${canManage ? '' : 'disabled'}>
           <span class="slider"></span>
         </label>
       </td>
@@ -144,56 +162,105 @@ function renderRules() {
   $('#ruleActive').textContent = String(activeCount);
 }
 
-window.toggleRule = function(ruleId, active) {
-  if (!canManageRules()) {
-    toast('Role Anda hanya dapat membaca template aturan.', 'err');
-    renderRules();
-    return;
+async function loadEntityRisk() {
+  const body = $('#entityRiskBody');
+  if (!body) return;
+  body.innerHTML = '<tr><td colspan="6">Memuat ringkasan risiko...</td></tr>';
+  try {
+    const data = await API.getEntityRisk($('#entityRiskType').value);
+    const entities = data.entities || [];
+    if (!entities.length) {
+      body.innerHTML = '<tr><td colspan="6">Belum ada data prediksi untuk jenis entitas ini.</td></tr>';
+      return;
+    }
+    const idr = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
+    body.innerHTML = entities.map(entity => `
+      <tr>
+        <td><strong>${escapeHtml(entity.entity_name || entity.entity_id)}</strong><br><small>${escapeHtml(entity.entity_id)}</small></td>
+        <td>${Number(entity.transaction_count).toLocaleString('id-ID')}</td>
+        <td>${Number(entity.suspicious_count).toLocaleString('id-ID')}</td>
+        <td>${idr.format(Number(entity.total_amount_idr) || 0)}</td>
+        <td>${(Number(entity.average_risk_score) * 100).toFixed(1)}%</td>
+        <td>${(Number(entity.maximum_risk_score) * 100).toFixed(1)}%</td>
+      </tr>
+    `).join('');
+  } catch (error) {
+    body.innerHTML = `<tr><td colspan="6">${escapeHtml(error.error || 'Gagal memuat ringkasan risiko.')}</td></tr>`;
+    toast(error.error || 'Gagal memuat ringkasan risiko.', 'err');
   }
-  const r = rules.find(x => x.id === ruleId);
-  if (r) {
-    r.active = active;
-    renderRules();
-    toast(`Status sesi untuk ${r.id}: ${active ? 'AKTIF' : 'NON-AKTIF'} (belum tersimpan).`, 'ok');
+}
+
+async function loadMonitoringStatus() {
+  const summary = $('#modelMonitoringSummary');
+  const body = $('#monitoringBatchesBody');
+  if (!summary || !body) return;
+  summary.textContent = 'Memuat status model dan batch...';
+  try {
+    const [status, amlMetrics, fraudMetrics] = await Promise.all([
+      API.getMonitoringStatus(),
+      API.getAmlModelMetrics(),
+      API.getFraudModelMetrics()
+    ]);
+    const amlReady = Boolean(amlMetrics.ok && amlMetrics.metrics);
+    const fraudReady = Boolean(fraudMetrics.ok && fraudMetrics.metrics);
+    const amlRoc = Number(amlMetrics.metrics?.test_roc_auc || amlMetrics.metrics?.roc_auc);
+    const fraudRoc = Number(fraudMetrics.metrics?.roc_auc_benchmark);
+    const fraudRecall = Number(fraudMetrics.metrics?.recall_suspicious);
+    const formatMetric = value => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : 'n/a';
+    const fraudSource = fraudMetrics.metrics?.dataset_is_synthetic ? 'sintetis' : 'benchmark';
+    summary.textContent = `Rules aktif ${status.rules.active}/${status.rules.total} · AML ROC-AUC ${amlReady ? formatMetric(amlRoc) : 'tidak tersedia'} · Fraud ROC-AUC ${fraudReady ? formatMetric(fraudRoc) : 'tidak tersedia'}, recall suspicious ${formatMetric(fraudRecall)} (${fraudSource}). Angka training/holdout bukan jaminan performa fraud nyata.`;
+    const batches = status.recent_batches || [];
+    body.innerHTML = batches.length ? batches.map(batch => `
+      <tr>
+        <td><strong>${escapeHtml(batch.dataset_name || batch.batch_id)}</strong><br><small>${escapeHtml(batch.batch_id)}</small></td>
+        <td>${Number(batch.total_rows).toLocaleString('id-ID')}</td>
+        <td>${escapeHtml(batch.aml_status || '—')}</td>
+        <td>${escapeHtml(batch.fraud_status || '—')}</td>
+        <td>${escapeHtml(batch.created_at || '—')}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="5">Belum ada batch di database.</td></tr>';
+  } catch (error) {
+    summary.textContent = error.error || 'Gagal memuat status monitoring.';
+    body.innerHTML = '<tr><td colspan="5">Status batch tidak tersedia.</td></tr>';
+    toast(summary.textContent, 'err');
   }
-};
+}
+
+async function persistRuleChange(ruleId, changes, control) {
+  if (!canManageRules()) return;
+  if (control) control.disabled = true;
+  try {
+    await API.updateMonitoringRule(ruleId, changes);
+    await loadMonitoringRules();
+    toast('Konfigurasi aturan tersimpan untuk scoring berikutnya.', 'ok');
+  } catch (error) {
+    toast(error.error || 'Gagal menyimpan konfigurasi aturan.', 'err');
+    await loadMonitoringRules();
+  }
+}
 
 document.addEventListener('DOMContentLoaded', () => {
-  renderRules();
+  loadMonitoringRules();
   $('#ruleSearch')?.addEventListener('input', renderRules);
   $('#ruleCategoryFilter')?.addEventListener('change', renderRules);
-  $('#addRuleBtn')?.addEventListener('click', () => {
-    if (!canManageRules()) return toast('Role Anda hanya dapat membaca template aturan.', 'err');
-    FCIP_GLOBAL.openModal({
-      title: 'Buat Aturan Deteksi Baru',
-      description: 'Tambahkan template aturan untuk sesi UI ini. Template belum mengubah pipeline scoring.',
-      fields: [
-        { label: 'ID Aturan (e.g. RULE-AML-099)', name: 'id', value: `RULE-NEW-${Math.floor(Math.random()*900+100)}` },
-        { label: 'Nama Aturan', name: 'name', value: '' },
-        { label: 'Kategori', name: 'category', type: 'select', options: [
-          { value: 'Velocity', label: 'Velocity' },
-          { value: 'Structuring', label: 'Structuring' },
-          { value: 'Geographic', label: 'Geographic' },
-          { value: 'Device', label: 'Device' },
-          { value: 'Screening', label: 'Screening' }
-        ]},
-        { label: 'Kondisi Ambang Batas (Threshold)', name: 'threshold', value: 'Amount > 500000000' },
-        { label: 'Deskripsi Logika', name: 'desc', type: 'textarea' }
-      ],
-      onConfirm: (data) => {
-        rules.unshift({
-          id: data.id,
-          name: data.name || 'Aturan Kustom Baru',
-          desc: data.desc || 'Deskripsi kustom.',
-          category: data.category || 'Velocity',
-          threshold: data.threshold || 'Default',
-          active: true
-        });
-        renderRules();
-        toast(`Template ${data.id} ditambahkan untuk sesi ini; belum tersimpan.`, 'ok');
-      }
-    });
+  $('#rulesTableBody')?.addEventListener('change', event => {
+    const enabled = event.target.closest('[data-rule-enabled]');
+    if (enabled) {
+      persistRuleChange(enabled.dataset.ruleEnabled, { enabled: enabled.checked }, enabled);
+      return;
+    }
+    const threshold = event.target.closest('[data-rule-threshold]');
+    if (threshold) {
+      persistRuleChange(threshold.dataset.ruleThreshold, { threshold_value: threshold.value }, threshold);
+      return;
+    }
+    const parameters = event.target.closest('[data-rule-parameters]');
+    if (parameters) {
+      persistRuleChange(parameters.dataset.ruleParameters, { parameters_json: parameters.value }, parameters);
+    }
   });
+  $('#loadEntityRisk')?.addEventListener('click', loadEntityRisk);
+  $('#refreshMonitoringStatus')?.addEventListener('click', loadMonitoringStatus);
 
   const screeningForm = $('#screeningEntityForm');
   screeningForm?.addEventListener('submit', async event => {
@@ -296,10 +363,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   configureScreeningPermissions();
-  if (!canManageRules()) {
-    $('#rulesTableBody')?.querySelectorAll('input[type="checkbox"]').forEach(control => {
-      control.disabled = true;
-    });
-  }
   loadScreeningEntities();
+  loadMonitoringStatus();
 });
