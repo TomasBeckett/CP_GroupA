@@ -60,7 +60,7 @@ def run_server() -> None:
     port = int(os.environ.get("FCIP_PORT", "5001"))
     print("=" * 60)
     print(" FINANCIAL CRIME INTELLIGENCE PLATFORM (FCIP) BACKEND")
-    print(" Environment: Local MariaDB (financial_crime) + Local JWT")
+    print(" Environment: Supabase PostgreSQL + Local JWT")
     print(f" Dashboard URL: http://{host}:{port}/")
     print("=" * 60)
     app.run(host=host, port=port, debug=False)
