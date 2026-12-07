@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 import unittest
 import warnings
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from backend.fraud.processor import (
     FRAUD_FEATURES,
     MODEL_PATH,
+    _db_datetime_or_none,
     _fill_reference_features,
     execute_fraud_pipeline,
     validate_single_frame,
@@ -31,6 +33,7 @@ class _FakeCursor:
     def __init__(self):
         self.query = ""
         self.transaction_rows = []
+        self.counterparty_rows = []
 
     def __enter__(self):
         return self
@@ -46,6 +49,8 @@ class _FakeCursor:
     def executemany(self, query, rows):
         if "INSERT INTO transactions" in query:
             self.transaction_rows = list(rows)
+        elif "INSERT INTO counterparties" in query:
+            self.counterparty_rows = list(rows)
 
     def fetchall(self):
         if "from accounts" in self.query:
@@ -78,6 +83,12 @@ class _FakeConnection:
 
 
 class FraudProcessorFeatureTests(unittest.TestCase):
+    def test_database_datetime_parser_accepts_slash_dates_and_rejects_invalid_values(self):
+        self.assertEqual(_db_datetime_or_none("3/31/2025"), datetime(2025, 3, 31))
+        self.assertIsNone(_db_datetime_or_none(""))
+        with self.assertRaisesRegex(ValueError, "Invalid datetime value"):
+            _db_datetime_or_none("not-a-date")
+
     def test_reference_values_are_mapped_and_ages_are_transaction_relative(self):
         tx = pd.DataFrame([{
             "_tx_time": pd.Timestamp("2026-11-30 12:00:00"),
@@ -246,9 +257,10 @@ class FraudProcessorFeatureTests(unittest.TestCase):
         frame = pd.DataFrame({
             "TRANSACTION_ID": ["TX-1"],
             "ACCOUNT_ID": ["ACC-1"],
+            "COUNTERPARTY_ID": ["CP-1"],
+            "COUNTERPARTY_COUNTRY": ["SG"],
             "MERCHANT_ID": ["MER-1"],
             "DEVICE_ID": ["DEV-1"],
-            "COUNTERPARTY_ID": ["CP-1"],
             "CREATED_AT": ["2026-11-30T12:00:00Z"],
             "AMOUNT": [125000],
         })
@@ -262,6 +274,7 @@ class FraudProcessorFeatureTests(unittest.TestCase):
         self.assertTrue(result["ok"], result.get("error"))
         self.assertEqual(result["total_transactions"], 1)
         self.assertEqual(connection._cursor.transaction_rows[0][2:5], ("CP-1", "MER-1", "DEV-1"))
+        self.assertEqual(connection._cursor.counterparty_rows, [("CP-1", "SG", "Counterparty CP-1", "LOW")])
 
     def test_saved_model_scores_one_canonical_feature_row(self):
         with warnings.catch_warnings():
