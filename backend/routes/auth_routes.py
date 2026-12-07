@@ -284,7 +284,7 @@ def api_admin_get_users():
 
 
 @auth_bp.get("/api/audit-logs")
-@require_roles("auditor", "admin", "supervisor")
+@require_roles("auditor", "admin")
 def api_audit_logs():
     """Retrieves immutable security audit trail logs."""
     logs = []
