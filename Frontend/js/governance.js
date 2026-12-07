@@ -7,36 +7,46 @@
 let govUsers = [];
 let govAuditLogs = [];
 
+function getGovernanceRole() {
+  return String(document.documentElement.getAttribute('data-fcip-role') || 'analyst')
+    .trim()
+    .toLowerCase();
+}
+
 async function loadGovernanceData() {
   const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
   const headers = { 'Accept': 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  try {
-    const res = await fetch('/api/admin/users', { headers });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.users) {
-        govUsers = data.users;
-        renderGovernanceUsers();
-        renderPendingUsers();
+  if (getGovernanceRole() === 'admin') {
+    try {
+      const res = await fetch('/api/admin/users', { headers });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.users) {
+          govUsers = data.users;
+          renderGovernanceUsers();
+          renderPendingUsers();
+        }
       }
+    } catch (err) {
+      console.warn('Load admin users failed:', err);
     }
-  } catch (err) {
-    console.warn('Load admin users failed:', err);
   }
 
-  try {
-    const auditRes = await fetch('/api/audit-logs', { headers });
-    if (auditRes.ok) {
-      const data = await auditRes.json();
-      if (data && data.logs) {
-        govAuditLogs = data.logs;
-        renderAuditLogs();
+  if (['admin', 'auditor'].includes(getGovernanceRole())) {
+    try {
+      const auditRes = await fetch('/api/audit-logs', { headers });
+      if (auditRes.ok) {
+        const data = await auditRes.json();
+        if (data && data.logs) {
+          govAuditLogs = data.logs;
+          renderAuditLogs();
+        }
       }
+    } catch (err) {
+      console.warn('Load audit logs failed:', err);
     }
-  } catch (err) {
-    console.warn('Load audit logs failed:', err);
   }
 
   renderRbacMatrix();
@@ -290,6 +300,9 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
   });
+  if (getGovernanceRole() === 'auditor') {
+    document.querySelector('#governanceTabs [data-gov-tab="audit"]')?.click();
+  }
 
   // Export Audit Log
   document.getElementById('exportAuditBtn')?.addEventListener('click', () => {
