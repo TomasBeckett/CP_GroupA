@@ -20,6 +20,9 @@
       <button class="btn secondary small" id="refreshHealthTop" type="button">Check Health</button>
     </div>
   </div>
+  <div class="demo-note" data-roles="auditor">
+    <strong>Mode Read-Only:</strong> Auditor dapat melihat riwayat upload, tetapi tidak dapat mengunggah, memproses, atau menutup batch.
+  </div>
 
   <!-- NAVIGATION TABS -->
   <div class="operations-nav-tabs">
@@ -79,7 +82,7 @@
     </div>
 
     <!-- MAIN UPLOAD WORKSPACE -->
-    <div class="grid upload-layout-grid">
+    <div class="grid upload-layout-grid" data-roles="admin,supervisor">
       
       <!-- DROPZONE & CONFIGURATION PANEL -->
       <div class="panel upload-panel">
