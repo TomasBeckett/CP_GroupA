@@ -13,6 +13,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.app import app
+from backend.services.auth_service import create_access_token
 
 
 class TestDashboardActions:
@@ -114,7 +115,11 @@ class TestDashboardActions:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
         ):
-            response = self.client.get("/api/cases")
+            token = create_access_token({"user_id": "test-investigator", "role": "investigator"})
+            response = self.client.get(
+                "/api/cases",
+                headers={"Authorization": f"Bearer {token}"},
+            )
 
         assert response.status_code == 200
         payload = response.get_json()["cases"][0]
