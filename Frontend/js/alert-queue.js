@@ -137,9 +137,9 @@ async function loadAlertsFromApi() {
     if (activeTypeFilter && activeTypeFilter !== 'ALL') {
       params.type = activeTypeFilter;
     }
-    if (priorityVal && priorityVal.toUpperCase() !== 'ALL') {
-      params.priority = priorityVal.toUpperCase();
-    }
+    params.priority = priorityVal && priorityVal.toUpperCase() !== 'ALL'
+      ? priorityVal.toUpperCase()
+      : 'ALL';
     if (searchVal) {
       params.search = searchVal;
     }
@@ -405,7 +405,10 @@ function initAlertQueue() {
       if (activeUploadId && activeUploadId !== 'ALL') params.set('upload_id', activeUploadId);
       if (datasetType) params.set('dataset_type', datasetType);
       if (activeTypeFilter && activeTypeFilter !== 'ALL') params.set('type', activeTypeFilter);
-      if (priorityVal && priorityVal.toUpperCase() !== 'ALL') params.set('priority', priorityVal.toUpperCase());
+      params.set(
+        'priority',
+        priorityVal && priorityVal.toUpperCase() !== 'ALL' ? priorityVal.toUpperCase() : 'ALL'
+      );
       if (searchVal) params.set('search', searchVal);
       if (statusVal && statusVal !== 'ALL') params.set('status', statusVal);
       if (assigneeVal && assigneeVal !== 'ALL' && assigneeVal.toLowerCase() !== 'anyone') params.set('analyst', assigneeVal);
