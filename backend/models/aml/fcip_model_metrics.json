@@ -21,6 +21,7 @@
   "overfitting_generalization_gap": 0.0518,
   "precision_normal": 0.9617,
   "recall_normal": 0.8372,
+  "false_positive_rate_normal": 0.1628,
   "f1_normal": 0.8952,
   "precision_suspicious": 0.3419,
   "recall_suspicious": 0.7176,
