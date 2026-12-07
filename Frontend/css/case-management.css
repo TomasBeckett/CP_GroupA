@@ -1,0 +1,93 @@
+/* FCIP Case Management — V-TEKI Inspired Styling */
+
+.case-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin-bottom: var(--space-4);
+  overflow: hidden;
+}
+
+.case-stats .stat-card {
+  padding: var(--space-4);
+  border-right: 1px solid var(--border-hairline);
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.case-stats .stat-card:last-child {
+  border-right: none;
+}
+
+.case-stats .stat-top {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.case-stats .stat-symbol {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.case-stats .stat-value {
+  font-family: var(--font-sans);
+  font-size: 26px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  line-height: 1.1;
+  margin: 4px 0 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.case-stats .stat-foot {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* Modal styling */
+.case-modal-container {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  width: 100%;
+  max-width: 680px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.case-modal-header {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--bg-secondary);
+}
+
+.case-modal-header h2 {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.case-modal-form {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  background: var(--bg-dark);
+}

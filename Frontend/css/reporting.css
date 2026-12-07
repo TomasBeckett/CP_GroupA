@@ -1,0 +1,91 @@
+/* FCIP Platform Intelligence Reporting — V-TEKI Inspired Styling */
+
+.reporting-heading {
+  margin-bottom: var(--space-4);
+}
+
+.report-section {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.report-section .panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.report-section .panel-head h2 {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+/* Executive KPI Strip in Reporting */
+.exec-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  margin-bottom: var(--space-3);
+  overflow: hidden;
+}
+
+.exec-kpi-cell {
+  padding: var(--space-3) var(--space-4);
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.exec-kpi-cell:last-child {
+  border-right: none;
+}
+
+.exec-kpi-label {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.exec-kpi-value {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  font-weight: 400;
+  color: var(--text-primary);
+  line-height: 1.1;
+  margin: 4px 0 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.exec-kpi-foot {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* Dual report cards */
+.dual-report-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+@media (max-width: 900px) {
+  .dual-report-grid {
+    grid-template-columns: 1fr;
+  }
+}

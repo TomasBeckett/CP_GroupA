@@ -1,37 +1,142 @@
-# CP Group A — AML & Fraud Risk Dashboard
+# Financial Crime Intelligence Platform (FCIP) - Indonesia
 
-Proyek menggabungkan dashboard AML, API Flask, model Random Forest, dataset transaksi sintetis, dan PostgreSQL untuk demo lokal.
+Platform intelijen kejahatan keuangan (**AML & Fraud Monitoring**) *end-to-end* yang memadukan **Random Forest** (deteksi tipologi AML), **Isolation Forest** (deteksi anomali Fraud), manajemen investigasi kasus (*Case Management*), kontrol akses berbasis peran (**RBAC**), pelaporan terpadu, dan visualisasi data interaktif untuk sektor finansial di Indonesia.
 
-## Struktur repository
+---
+
+## 📁 Struktur Folder Proyek
 
 ```text
-.
-├── data/                              # Dataset transaksi dan tabel referensi CSV
-├── aml_dashboard_integration_package/
-│   ├── app.py, train_model.py         # Backend dan training
-│   ├── dashboard/                     # UI HTML
-│   ├── models/                        # Pipeline model dan laporan training
-│   ├── database/                      # SQL schema/migration (bukan database server)
-│   └── requirements.txt, .env.example, dokumentasi
-├── render.yaml                        # Blueprint deploy backend (opsional)
-└── README.md
+FCIP/
+├── Assets/                   # Aset logo institusi (Logo V-TEKI HD.png) untuk halaman autentikasi
+├── backend/                  # Layanan backend Flask modular, REST API & training ML
+│   ├── __init__.py
+│   ├── app.py                # Entry point aplikasi & server runner Flask (port 5001)
+│   ├── login.py              # Suite pengujian autentikasi & RBAC
+│   ├── routes/               # Blueprint modular (auth, dashboard, datasets, predict)
+│   ├── services/             # Logika bisnis (auth, ML scoring, dataset, training_data)
+│   ├── aml/                  # Skema 46 fitur AML & modul training (train.py)
+│   ├── fraud/                # Deteksi Fraud, Isolation Forest, processor & training (train.py)
+│   ├── models/               # Artefak model terlatih (.joblib) & metrik evaluasi (.json)
+│   ├── utils/                # Konektor database MariaDB / MySQL (db.py)
+│   ├── config/               # Resolusi path dinamis (paths.py) & konfigurasi .env (settings.py)
+│   ├── requirements.txt      # Dependensi khusus backend
+│   └── README.md
+│
+├── Frontend/                 # Antarmuka web multi-halaman & SPA workspace
+│   ├── pages/                # Template Jinja2 (base, dashboard, alert-queue, case-management, data-operations, reporting, governance)
+│   ├── css/                  # Stylesheet modular per halaman & design system global
+│   ├── js/                   # Logika frontend modular (API client, RBAC, case workflow, dll.)
+│   ├── assets/               # Aset gambar & logo sidebar
+│   └── README.md
+│
+├── database/                 # Skema basis data, dataset, migrasi, dan seeder
+│   ├── dataset/              # Dataset terpartisi (customer, device, account, transaction, aml, fraud)
+│   ├── migrations/           # Skema DDL MariaDB
+│   ├── seeds/                # Skrip seeding data ke MariaDB
+│   ├── schema.sql            # Dump skema database financial_crime
+│   ├── db.py                 # Utilitas database standalone untuk skrip seeding
+│   ├── init_database.py      # Inisialisasi struktur tabel database
+│   ├── import_fcip_data.py   # Impor data sintetis ke MariaDB
+│   └── README.md
+│
+├── docs/                     # Dokumentasi arsitektur & laporan evaluasi model
+│   ├── architecture/
+│   └── documentation/
+│
+├── data/                     # Direktori fallback skor transaksi & staging uploads
+├── tests/                    # Unit & integration testing suites
+├── .env.example              # Contoh konfigurasi variabel lingkungan
+├── .gitignore                # Aturan pengabaian file Git
+├── AML_RANDOM_FOREST_REPORT.md
+├── FRAUD_ISOLATION_FOREST_REPORT.md
+├── README.md                 # Dokumentasi utama proyek
+└── requirements.txt          # Dependensi Python level root
 ```
 
-`.env`, virtual environment, dan konfigurasi workspace VS Code bersifat lokal dan tidak dimasukkan ke Git.
+---
 
-## Menjalankan lokal (Windows)
+## 🚀 Panduan Memulai Cepat
 
-Gunakan Python 3.11 dari terminal pada folder repository:
+### 1. Prasyarat Sistem
+- Python 3.10+ (disarankan memakai virtual environment `.venv`)
+- MariaDB / MySQL 10.4+ pada port `3306` (database `financial_crime`)
 
-```powershell
-cd ...:\...\CP_GroupA\aml_dashboard_integration_package
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe app.py
+### 2. Instalasi Dependensi & Konfigurasi Database
+1. Instal paket Python:
+   ```bash
+   pip install -r requirements.txt
+   ```
+2. Buat database MariaDB/MySQL:
+   ```sql
+   CREATE DATABASE IF NOT EXISTS financial_crime;
+   ```
+3. Impor skema database:
+   ```bash
+   mysql -u root -p financial_crime < database/schema.sql
+   ```
+4. Salin `.env.example` menjadi `.env` dan sesuaikan kredensial:
+   ```ini
+   DB_HOST=localhost
+   DB_PORT=3306
+   DB_NAME=financial_crime
+   DB_USER=root
+   DB_PASSWORD=
+   SECRET_KEY=fcip-secret-token-key-2026-indonesia
+   AUTH_MODE=local_jwt
+   ```
+
+### 3. Menjalankan Server Backend
+Seluruh entry point server dan pelatihan model sekarang terpusat di `backend/`. Jalankan server dari root proyek dengan salah satu perintah berikut:
+```bash
+python -m backend.app
+```
+atau:
+```bash
+python backend/app.py
+```
+Aplikasi aktif di **http://127.0.0.1:5001/** (host & port dapat diubah via variabel lingkungan `FCIP_HOST` dan `FCIP_PORT`).
+
+### 4. Pelatihan Ulang Model ML (Opsional)
+Dataset referensi dimuat secara dinamis via `backend/config/paths.py` (`database/dataset/` atau fallback `data/`):
+```bash
+# Latih ulang model AML (Random Forest) -> backend/models/aml/
+python -m backend.aml.train
+
+# Latih ulang model Fraud (Isolation Forest) -> backend/models/fraud/
+python -m backend.fraud.train
 ```
 
-1. Salin `aml_dashboard_integration_package\.env.example` ke `CP_GroupA\.env`
-2. isi kredensial PostgreSQL lokal. Jalankan `aml_dashboard_integration_package\database\database_schema.sql` pada database yang dipakai
-3. lalu buka `http://127.0.0.1:5000`. Dataset default dibaca dari `CP_GroupA\data`; pastikan tabel master PostgreSQL sudah tersedia sebelum mengunggah CSV transaksi.
+### 5. Upload Dataset & Alur Kerja Operasional
+1. **Data Operations → Unified Data Upload** (diakses oleh `admin`, `supervisor`, `auditor` — aksi upload diizinkan untuk `admin`, `analyst`, `supervisor`, `data_engineer`):
+   - Unggah file transaksi CSV/Excel (`transaction_id`, `account_id`, kolom nominal, dan kolom waktu transaksi). Maksimal 5 file per batch (batas payload 50 MB).
+   - File `Customer`, `Account`, `Device`, dan `Merchant` dapat disertakan untuk memperkaya 46 fitur relasional Fraud & AML.
+2. **Alert Queue & Case Management**:
+   - Klik **Account ID** di **Alert Queue** untuk melihat detail investigasi akun dan membuat kasus (`+ Create Case`).
+   - Pada **Case Management**, apabila seorang **Investigator** mengubah status kasus menjadi **ESCALATED**, kasus tersebut terkunci dari pengubahan Investigator dan **hanya Admin atau Supervisor** yang dapat mengubah status maupun menugaskan ulang ke Investigator lain dari database atau memilih `Unassigned` agar dapat diambil oleh penyelidik yang tersedia.
+3. **Reporting & Governance**:
+   - **Reporting**: Analisis cakupan Comprehensive, Fraud, AML, atau Cases beserta ekspor CSV.
+   - **Governance**: Persetujuan registrasi akun baru, manajemen role/status user (khusus Admin), matriks **Access Review (RBAC)**, dan **Compliance Audit Log**.
 
-Petunjuk lengkap, training model, database, serta opsi deployment tersedia di [README integrasi](aml_dashboard_integration_package/README_integrasi_AML.md).
+### 6. Menjalankan Pengujian
+```bash
+# Pengujian autentikasi & RBAC end-to-end (terhadap server lokal aktif)
+python -X utf8 tests/test_login.py
+
+# Pengujian unit RBAC, case escalation, reporting, & upload (tanpa server eksternal)
+python -m unittest tests.test_dashboard_actions tests.test_reporting tests.test_rbac_escalation_and_auth
+```
+
+---
+
+## 👥 Pengguna Default & Role Autentikasi
+
+Semua akun default menggunakan kata sandi: `Password123!`
+
+| Role | Email Institusi | Hak Akses Utama |
+|---|---|---|
+| **Administrator** (`admin`) | `admin@fcip.id` | Akses penuh seluruh modul, persetujuan registrasi, manajemen role/user, reassignment kasus `ESCALATED` |
+| **Supervisor** (`supervisor`) | `supervisor@fcip.id` | Dashboard, Alert Queue, Case Management (termasuk kasus `ESCALATED` & penugasan ulang), Data Operations, Reporting (tanpa akses Governance) |
+| **Investigator** (`investigator`) | `investigator@fcip.id` | Dashboard, Alert Queue, Case Management (kasus non-`ESCALATED`), Reporting |
+| **Analyst** (`analyst`) | `analyst@fcip.id` | Dashboard, Alert Queue |
+| **Compliance Auditor** (`auditor`) | `auditor@fcip.id` | Pemeriksaan lintas modul secara Read-Only & pembacaan Compliance Audit Log |

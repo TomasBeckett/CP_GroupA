@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Alert Detail{% endblock %}
+{% block page_title %}Alert Detail &amp; Entity Investigation{% endblock %}
+{% block page_subtitle %}In-depth analysis of risk factors, transaction graph, and audit trail.{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="/static/css/alert-detail.css">{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-alert-detail" data-title="Crime Intelligence Platform" data-subtitle="Investigation terminal · secure audit record logged.">
+  <div class="detail-banner">
+    <div>
+      <div class="eyebrow">ALERT INVESTIGATION TERMINAL</div>
+      <div class="detail-title" id="detailHeading">
+        Alert ALR-2026-00124 <span class="tag green">OPEN</span> <span class="priority critical">CRITICAL</span>
+        <small>Assigned investigator: <b id="detailAssignee">Andi Saputra</b> &nbsp;·&nbsp; Created date: 21 Sep 2026 14:32 WIB &nbsp;·&nbsp; Risk score: <b style="color:var(--red)" id="detailRiskHeading">88/100 (High Risk)</b></small>
+      </div>
+    </div>
+    <div class="button-row">
+      <button class="btn secondary" id="escalateCurrentBtn">Escalate Case</button>
+      <button class="btn" id="draftCurrentStrBtn">File STR Report</button>
+    </div>
+  </div>
+
+  <div class="tabs" id="detailTabs">
+    <button class="tab active" data-detail-tab="Overview">Overview</button>
+    <button class="tab" data-detail-tab="Factors">Risk Factors</button>
+    <button class="tab" data-detail-tab="Transactions">Transactions</button>
+    <button class="tab" data-detail-tab="Subject">Subject Profile</button>
+    <button class="tab" data-detail-tab="Rule">Detection Logic</button>
+    <button class="tab" data-detail-tab="Case">Case History</button>
+  </div>
+
+  <div class="detail-layout">
+    <div class="left-col grid" style="gap:var(--space-4)">
+      <section class="panel" id="detailSummaryPanel">
+        <div class="panel-head">
+          <h2>Alert Summary</h2>
+          <span class="tag cyan">Selected Record</span>
+        </div>
+        <div class="summary-grid" id="detailSummary"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="patternTitle">Transaction Pattern Analysis</h2>
+            <p class="muted" style="font-size:11px" id="patternSubtitle">Hourly clustering frequency over recent observation window</p>
+          </div>
+          <span class="tag red" id="anomalyTag">Anomaly Score: 92%</span>
+        </div>
+        <div class="analysis-bars" aria-label="Grafik analisis pola transaksi">
+          <div class="analysis-bar"><span style="height:22%"></span><small>Mon</small></div>
+          <div class="analysis-bar"><span style="height:33%"></span><small>Tue</small></div>
+          <div class="analysis-bar"><span style="height:55%"></span><small>Wed</small></div>
+          <div class="analysis-bar"><span style="height:100%"></span><small>Thu</small></div>
+          <div class="analysis-bar"><span style="height:78%"></span><small>Fri</small></div>
+          <div class="analysis-bar"><span style="height:31%"></span><small>Sat</small></div>
+          <div class="analysis-bar"><span style="height:38%"></span><small>Sun</small></div>
+        </div>
+        <div class="chart-foot">
+          <span>Relative transaction activity</span>
+          <span>Peak: Thu</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Investigation Timeline</h2>
+          <span class="tag gray">Audit Logged</span>
+        </div>
+        <div id="timelineNotes" class="calendar-list"></div>
+      </section>
+    </div>
+
+    <div class="right-col grid" style="gap:var(--space-4)">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Risk Assessment</h2>
+          <span class="tag red">Elevated Risk</span>
+        </div>
+        <div class="risk-score-head">
+          <div class="risk-score-circle" id="detailRiskCircle">88</div>
+          <div>
+            <strong id="detailRiskLabel" style="font-size:12px;color:var(--text-primary);letter-spacing:0.04em">HIGH RISK FACTOR</strong>
+            <small class="muted" style="display:block;font-size:11px">Weighted indicator matching threshold criteria.</small>
+          </div>
+        </div>
+        <div class="factor-list">
+          <div class="factor-row">
+            <header><span>Volume Anomaly Score</span><strong>92%</strong></header>
+            <div class="meter red"><span style="width:92%"></span></div>
+          </div>
+          <div class="factor-row">
+            <header><span>Velocity Frequency Score</span><strong>78%</strong></header>
+            <div class="meter amber"><span style="width:78%"></span></div>
+          </div>
+          <div class="factor-row">
+            <header><span>Geographic Destination Risk</span><strong>71%</strong></header>
+            <div class="meter amber"><span style="width:71%"></span></div>
+          </div>
+          <div class="factor-row">
+            <header><span>Counterparty Connection Risk</span><strong>88%</strong></header>
+            <div class="meter red"><span style="width:88%"></span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Recommended Actions</h2>
+        </div>
+        <div class="action-stack">
+          <div class="action-card">
+            <div>
+              <strong>Escalate to Case Investigation</strong>
+              <small>Package evidence and initialize case record.</small>
+            </div>
+            <button class="btn small" id="actionEscalate">Escalate Case</button>
+          </div>
+          <div class="action-card">
+            <div>
+              <strong>Request Enhanced Due Diligence</strong>
+              <small>Trigger source-of-funds and beneficial owner review.</small>
+            </div>
+            <button class="btn secondary small" id="actionEDD">Request EDD</button>
+          </div>
+          <div class="action-card">
+            <div>
+              <strong>Prepare Suspicious Transaction Report</strong>
+              <small>Generate PPATK compliant STR draft.</small>
+            </div>
+            <button class="btn small" id="actionSTR">Draft STR</button>
+          </div>
+        </div>
+        <div class="notice-box">
+          Risk indicators and algorithmic flags assist investigation. Regulatory action requires human verification.
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/alert-detail.js"></script>
+{% endblock %}

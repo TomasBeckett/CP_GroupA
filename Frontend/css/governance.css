@@ -1,0 +1,31 @@
+/* FCIP Governance & Access Control — V-TEKI Inspired Styling */
+
+.governance-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.gov-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.governance-matrix table th,
+.governance-matrix table td {
+  text-align: center;
+}
+
+.governance-matrix table th:first-child,
+.governance-matrix table td:first-child {
+  text-align: left;
+}
+
+.footer-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border-hairline);
+  margin-top: var(--space-3);
+}

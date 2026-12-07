@@ -1,0 +1,485 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Unified Data Upload & Machine Learning{% endblock %}
+{% block page_title %}Unified Data Upload{% endblock %}
+{% block page_subtitle %}Automatic Dataset Recognition, Relational Validation, and Dual Pipeline Execution{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="/static/css/data-operations.css">{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-operations" data-title="Unified Data Upload" data-subtitle="Automatic Dataset Recognition, Relational Validation, and Dual Pipeline Execution">
+  
+  <!-- PAGE HEADER & STATUS -->
+  <div class="page-heading">
+    <div>
+      <span class="editorial-eyebrow">ENTERPRISE INGESTION &amp; PIPELINE AUTOMATION</span>
+      <h1 class="page-title">Unified Data Upload</h1>
+      <p class="page-subtitle">Automatic Dataset Recognition, Relational Validation, and Dual Pipeline Execution</p>
+    </div>
+    <div class="header-status-group">
+      <div class="status-pill" id="healthDbPill"><span class="dot green"></span> MariaDB: Connected</div>
+      <div class="status-pill" id="healthModelPill"><span class="dot cyan"></span> Dual Pipeline: Isolation Forest &amp; Random Forest</div>
+      <button class="btn secondary small" id="refreshHealthTop" type="button">Check Health</button>
+    </div>
+  </div>
+
+  <!-- NAVIGATION TABS -->
+  <div class="operations-nav-tabs">
+    <button type="button" class="tab-btn active" data-tab="tab-unified">
+      <span class="tag cyan" style="font-size:10px">01</span>
+      <div class="tab-text">
+        <strong>Unified Data Upload</strong>
+        <small>Multi-Dataset Dropzone, Auto-Detection &amp; Dual ML Pipelines</small>
+      </div>
+    </button>
+    <button type="button" class="tab-btn" data-tab="tab-inference">
+      <span class="tag gray" style="font-size:10px">02</span>
+      <div class="tab-text">
+        <strong>Interactive Model Inference</strong>
+        <small>Diagnostic Single-Tx Scoring &amp; 46-Feature Attribution</small>
+      </div>
+    </button>
+  </div>
+
+  <!-- =========================================================================
+       TAB 1: UNIFIED DATA UPLOAD
+       ========================================================================= -->
+  <div class="tab-pane active" id="tab-unified">
+    
+    <!-- ARCHITECTURE INFO BANNER -->
+    <div class="fraud-info-card unified-banner">
+      <div class="fraud-info-header">
+        <span class="info-badge-unified">SISTEM UNIFIED INGESTION</span>
+        <h3>Automatic Recognition, Relational Validation &amp; Dual Pipeline Execution</h3>
+      </div>
+      <p>
+        Platform FCIP secara otomatis menganalisis header kolom dan konten data untuk mengenali jenis dataset 
+        (<em>Customer, Account/Wallet, Device, Merchant, atau Transaction</em>). Pengguna dapat mengunggah 1 file atau banyak file sekaligus tanpa memikirkan pemisahan form Fraud dan AML. Atribut yang ditampilkan di bawah merupakan kolom kunci pengenalan; seluruh kolom lengkap pada CSV tetap diingesti ke MariaDB dan diproses menjadi 46 fitur relasional.
+      </p>
+      <div class="supported-datasets-grid" style="grid-template-columns: repeat(5, 1fr);">
+        <div class="dataset-pill" id="badgeCust">
+          <span class="pill-tag">01 · Customer</span>
+          <small>customer_id, full_name, kyc_status, kyc_completeness_score, occupation, income_band, customer_status, nationality</small>
+        </div>
+        <div class="dataset-pill" id="badgeAcc">
+          <span class="pill-tag">02 · Account / Wallet</span>
+          <small>account_id, customer_id, owner_type, account_type, currency, status, balance_snapshot, opened_date</small>
+        </div>
+        <div class="dataset-pill" id="badgeDev">
+          <span class="pill-tag">03 · Device</span>
+          <small>device_id, device_type, os_family, app_version, is_emulator_flag, is_rooted_flag, specificity_flag</small>
+        </div>
+        <div class="dataset-pill" id="badgeMer">
+          <span class="pill-tag">04 · Merchant</span>
+          <small>merchant_id, merchant_name, mcc, declared_expected_volume_band, operating_hours_declared, outlet_count, mcc_flag</small>
+        </div>
+        <div class="dataset-pill" id="badgeTx">
+          <span class="pill-tag">05 · Transaction</span>
+          <small>transaction_id, account_id, amount_idr, value_datetime_utc, direction, channel, transaction_type, device_id, merchant_id</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN UPLOAD WORKSPACE -->
+    <div class="grid upload-layout-grid">
+      
+      <!-- DROPZONE & CONFIGURATION PANEL -->
+      <div class="panel upload-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Dropzone Terpadu (Unified Upload)</h2>
+            <p>Menerima 1 file atau banyak file sekaligus (.csv, .xlsx, .xls) dalam urutan bebas.</p>
+          </div>
+          <span class="tag cyan" id="uploadModeBadge">Auto Detection Ready</span>
+        </div>
+
+        <!-- UNIFIED DROPZONE -->
+        <div class="dropzone-box" id="unifiedDropzone">
+          <input type="file" id="unifiedFileInput" multiple accept=".csv, .xlsx, .xls" style="display:none">
+          <div class="dropzone-inner">
+            <div class="dropzone-icon">📥</div>
+            <strong class="dropzone-title">Tarik &amp; Letakkan file dataset Anda di sini</strong>
+            <p class="dropzone-subtitle">atau <span class="browse-link">telusuri file</span> dari komputer Anda</p>
+            <div class="dropzone-formats">Mendukung file tunggal Transaksi (AML) atau 5 file lengkap (Dual Fraud + AML).</div>
+          </div>
+        </div>
+
+        <!-- BATCH PARAMETERS & EXISTING AML SELECTOR -->
+        <div class="batch-params-unified">
+          <div class="param-row">
+            <div class="param-group flex-2">
+              <label class="field-label" for="unifiedBatchName">Nama Batch / Dataset</label>
+              <input class="field" id="unifiedBatchName" type="text" placeholder="Contoh: Unified Ingestion Batch Nov-2026">
+            </div>
+            <div class="param-group flex-1 checkbox-group" style="padding-bottom:6px">
+              <label class="checkbox-label">
+                <input type="checkbox" id="unifiedAutoProcess" checked>
+                <span>Auto-run ML Pipelines &amp; Alerts</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- OPTIONAL EXISTING AML TRANSACTION SELECTOR -->
+          <div class="param-group existing-aml-wrap" id="existingAmlContainer" style="margin-top:10px">
+            <label class="field-label" for="existingAmlSelect">
+              <span>Pilih dari dataset AML yang sudah ada (opsional):</span>
+              <span class="field-hint" id="existingAmlHint">Gunakan jika hanya mengunggah 4 entitas Fraud tanpa file Transaksi baru.</span>
+            </label>
+            <select class="field" id="existingAmlSelect">
+              <option value="">-- Tidak Memilih (Akan menggunakan Transaksi dari Dropzone) --</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- ACTION BUTTONS -->
+        <div class="upload-actions-bar" style="margin-top:16px">
+          <button type="button" class="btn secondary" id="unifiedClearBtn" disabled>Batal / Kosongkan</button>
+          <button type="button" class="btn primary" id="unifiedSubmitBtn" disabled>
+            <span id="unifiedBtnIcon">⏳</span> <span id="unifiedBtnText">Menunggu File Dataset...</span>
+          </button>
+        </div>
+
+        <!-- VALIDATION WARNING / ERROR BANNER -->
+        <div id="unifiedValidationMsg" class="validation-msg-box" style="display:none;margin-top:12px" role="alert"></div>
+
+        <!-- REAL-TIME PROCESSING PROGRESS -->
+        <div id="unifiedProgressBox" class="progress-container-unified" style="display:none;margin-top:16px">
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" id="unifiedProgressBar" style="width:0%"></div>
+          </div>
+          <div class="progress-status-row">
+            <span id="unifiedProgressStepName">Memulai pemrosesan pipeline...</span>
+            <span id="unifiedProgressPercent">0%</span>
+          </div>
+
+          <!-- REAL-TIME 6-STAGE PIPELINE TRACKER -->
+          <div class="pipeline-stages-list" id="pipelineStagesList">
+            <div class="stage-item" id="stage1"><span class="stage-dot">1</span> <span>Tahap 1: Validasi Integritas Relasional</span></div>
+            <div class="stage-item" id="stage2"><span class="stage-dot">2</span> <span>Tahap 2: Ingesti ke Database MariaDB</span></div>
+            <div class="stage-item" id="stage3"><span class="stage-dot">3</span> <span>Tahap 3: Fraud ML Pipeline (Isolation Forest)</span></div>
+            <div class="stage-item" id="stage4"><span class="stage-dot">4</span> <span>Tahap 4: AML ML Pipeline (Random Forest)</span></div>
+            <div class="stage-item" id="stage5"><span class="stage-dot">5</span> <span>Tahap 5: Pembuatan Alert FCIP</span></div>
+            <div class="stage-item" id="stage6"><span class="stage-dot">6</span> <span>Tahap 6: Sinkronisasi Dashboard &amp; Selector</span></div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- STAGED FILES PREVIEW & RELATIONAL INTEGRITY PANEL -->
+      <div class="panel staging-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Tabel File Terpilih &amp; Deteksi Otomatis</h2>
+            <p>Pengenalan otomatis tipe dataset berdasarkan kolom dan preview integritas relasi.</p>
+          </div>
+          <span class="tag gray" id="stagedFilesCountTag">0 file dipilih</span>
+        </div>
+
+        <!-- STAGED FILES TABLE -->
+        <div class="table-wrap staging-table-wrap">
+          <table class="staged-table">
+            <thead>
+              <tr>
+                <th>Nama File</th>
+                <th>Ukuran</th>
+                <th>Jenis Terdeteksi</th>
+                <th>Status Validasi Kolom</th>
+                <th>Baris</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="stagedFilesTableBody">
+              <tr>
+                <td colspan="6" class="empty-staged-cell">
+                  <div class="empty-notice-inner">
+                    <span>📂</span> Belum ada file dipilih. Tarik atau pilih file dataset ke dropzone sebelah kiri.
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- RELATIONAL INTEGRITY CHECKLIST -->
+        <div class="relational-checklist-unified" style="margin-top:14px">
+          <div class="checklist-header">
+            <strong>Ringkasan Validasi Integritas Relasional</strong>
+            <span class="tag gray" id="relationalSummaryBadge">Menunggu Input</span>
+          </div>
+          <div class="relational-items-grid">
+            <div class="rel-item" id="relCustAcc">
+              <span class="rel-icon">⚪</span>
+              <div class="rel-text">
+                <strong>Customer ➔ Account</strong>
+                <small id="relCustAccDesc">Validasi keberadaan customer_id</small>
+              </div>
+            </div>
+            <div class="rel-item" id="relAccTx">
+              <span class="rel-icon">⚪</span>
+              <div class="rel-text">
+                <strong>Account ➔ Transaction</strong>
+                <small id="relAccTxDesc">Validasi keberadaan account_id</small>
+              </div>
+            </div>
+            <div class="rel-item" id="relTxDev">
+              <span class="rel-icon">⚪</span>
+              <div class="rel-text">
+                <strong>Transaction ➔ Device</strong>
+                <small id="relTxDevDesc">Validasi keberadaan device_id</small>
+              </div>
+            </div>
+            <div class="rel-item" id="relTxMer">
+              <span class="rel-icon">⚪</span>
+              <div class="rel-text">
+                <strong>Transaction ➔ Merchant</strong>
+                <small id="relTxMerDesc">Validasi keberadaan merchant_id</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- DUAL PIPELINE EXECUTION RESULTS (Visible after processing) -->
+    <div class="panel results-panel-unified" id="unifiedResultsPanel" style="display:none;margin-top:20px">
+      <div class="panel-head">
+        <div>
+          <h2>Hasil Pemrosesan Dual Pipeline</h2>
+          <p id="unifiedResultSubtitle">Ringkasan hasil eksekusi model ML dan alert yang tersimpan di sistem.</p>
+        </div>
+        <div class="button-row">
+          <a href="/alerts" class="btn secondary small">Buka Alert Queue ↗</a>
+          <a href="/dashboard" class="btn small">Lihat Dashboard ↗</a>
+        </div>
+      </div>
+
+      <!-- SUMMARY BATCH BANNER -->
+      <div class="batch-result-banner" id="batchResultBanner">
+        <div class="banner-stat">
+          <span class="stat-lbl">BATCH ID</span>
+          <strong class="stat-val" id="resBatchId">—</strong>
+        </div>
+        <div class="banner-stat">
+          <span class="stat-lbl">TIPE INGESTI</span>
+          <span class="tag cyan" id="resBatchType">DUAL PIPELINE</span>
+        </div>
+        <div class="banner-stat">
+          <span class="stat-lbl">TOTAL TRANSAKSI</span>
+          <strong class="stat-val" id="resTotalTx">0</strong>
+        </div>
+        <div class="banner-stat">
+          <span class="stat-lbl">STATUS KESELURUHAN</span>
+          <span class="status closed" id="resOverallStatus">COMPLETED</span>
+        </div>
+      </div>
+
+      <!-- DUAL PIPELINE DETAILED CARDS -->
+      <div class="dual-pipeline-grid" style="margin-top:14px">
+        
+        <!-- FRAUD PIPELINE CARD -->
+        <div class="pipeline-result-card" id="cardFraudPipeline">
+          <div class="card-head">
+            <span class="badge-pipe fraud">PIPELINE FRAUD</span>
+            <span class="status closed" id="resFraudStatus">COMPLETED</span>
+          </div>
+          <div class="pipe-stat-body">
+            <div class="p-stat">
+              <span class="p-num" id="resFraudDetected" style="color:var(--red)">0</span>
+              <span class="p-lbl">Fraud Transaksi Terdeteksi</span>
+            </div>
+            <div class="p-stat">
+              <span class="p-num" id="resFraudAlerts" style="color:var(--accent)">0</span>
+              <span class="p-lbl">Fraud Alerts Dibuat</span>
+            </div>
+          </div>
+          <div class="pipe-foot" id="resFraudFoot">Dievaluasi via Isolation Forest (46 fitur)</div>
+        </div>
+
+        <!-- AML PIPELINE CARD -->
+        <div class="pipeline-result-card" id="cardAmlPipeline">
+          <div class="card-head">
+            <span class="badge-pipe aml">PIPELINE AML</span>
+            <span class="status closed" id="resAmlStatus">COMPLETED</span>
+          </div>
+          <div class="pipe-stat-body">
+            <div class="p-stat">
+              <span class="p-num" id="resAmlSuspicious" style="color:var(--amber)">0</span>
+              <span class="p-lbl">AML Mencurigakan Terdeteksi</span>
+            </div>
+            <div class="p-stat">
+              <span class="p-num" id="resAmlAlerts" style="color:var(--accent)">0</span>
+              <span class="p-lbl">AML Alerts Dibuat</span>
+            </div>
+          </div>
+          <div class="pipe-foot" id="resAmlFoot">Dievaluasi via Random Forest (17 fitur)</div>
+        </div>
+
+      </div>
+
+      <!-- SAMPLE PROCESSED TRANSACTIONS TABLE -->
+      <div class="table-wrap-header" style="margin-top:18px">
+        <div style="display:flex;align-items:center;gap:10px">
+          <strong style="font-size:12px;color:var(--text)">Sample Transaksi &amp; Hasil Scoring Dual Pipeline</strong>
+          <span class="tag green" id="resSampleTag">Scoring Selesai</span>
+        </div>
+        <input class="field search-field" id="unifiedTxTableSearch" type="search" placeholder="Cari ID transaksi atau akun..." style="max-width:240px;font-size:11px">
+      </div>
+
+      <div class="table-wrap" style="margin-top:8px">
+        <table>
+          <thead>
+            <tr>
+              <th>Transaction ID</th>
+              <th>Account ID</th>
+              <th>Nominal (IDR)</th>
+              <th>Channel</th>
+              <th>Fraud Score</th>
+              <th>AML Score</th>
+              <th>Risk Level</th>
+              <th>Triggered Rules / Indikasi</th>
+              <th>Alert Status</th>
+            </tr>
+          </thead>
+          <tbody id="unifiedResultTableBody">
+            <!-- Rendered by JS -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- UNIFIED UPLOAD HISTORY (10 COLUMNS) -->
+    <div class="panel" style="margin-top:20px">
+      <div class="panel-head">
+        <div>
+          <h2>Riwayat Upload Terpadu</h2>
+          <p>Daftar seluruh riwayat batch dataset yang diunggah dan status pemrosesan Fraud serta AML.</p>
+        </div>
+        <button type="button" class="btn secondary small" id="refreshHistoryBtn">↻ Refresh Riwayat</button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th>Batch ID</th>
+              <th>Nama Dataset</th>
+              <th>Jenis Dataset</th>
+              <th>Tanggal Upload</th>
+              <th>Jumlah File</th>
+              <th>Total Transaksi</th>
+              <th>Status Fraud</th>
+              <th>Status AML</th>
+              <th>Status Keseluruhan</th>
+              <th>Diunggah Oleh</th>
+            </tr>
+          </thead>
+          <tbody id="unifiedHistoryTableBody">
+            <tr><td colspan="10" style="text-align:center;padding:16px;color:var(--muted)">Memuat riwayat upload terpadu...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- =========================================================================
+       TAB 2: INTERACTIVE MODEL INFERENCE & DIAGNOSTICS
+       ========================================================================= -->
+  <div class="tab-pane" id="tab-inference" style="display:none">
+    <div class="grid model-layout">
+      <div class="grid">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Model AI · Random Forest &amp; Isolation Forest</h2>
+            <span id="modelTag" class="tag green">Ready</span>
+          </div>
+          <div class="model-api">
+            <div>
+              <strong id="modelStatusTitle">Model Pipeline Readiness</strong>
+              <p id="modelStatusText">Model Machine Learning aktif dan siap untuk inferensi real-time.</p>
+            </div>
+            <span id="modelType" class="tag">Dual ML Pipeline</span>
+          </div>
+          <div class="grid model-stats">
+            <div class="mini-stat"><span>AML Estimators</span><strong id="treeCount">100</strong><small>Random Forest</small></div>
+            <div class="mini-stat"><span>Fraud Estimators</span><strong id="depthCount">150</strong><small>Isolation Forest</small></div>
+            <div class="mini-stat"><span>Fitur Relasional</span><strong id="featureCount">46</strong><small>Fraud Schema</small></div>
+          </div>
+          <div class="notice-box">
+            Skor probabilitas adalah indikator risiko analitis. Ambang batas, false positive, dan konteks investigasi perlu ditinjau sebelum eskalasi ke regulator.
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>API &amp; Integration Endpoints</h2>
+              <p>Daftar endpoint REST Flask backend port 5001.</p>
+            </div>
+            <span class="tag gray">Flask REST</span>
+          </div>
+          <div class="calendar-list">
+            <div class="calendar-item">
+              <div class="calendar-date"><strong>GET</strong><small>API</small></div>
+              <div><strong>/api/health</strong><small>Memeriksa ketersediaan model dan koneksi database.</small></div>
+              <span class="tag cyan">Health</span>
+            </div>
+            <div class="calendar-item">
+              <div class="calendar-date"><strong>POST</strong><small>API</small></div>
+              <div><strong>/api/datasets/detect</strong><small>Deteksi otomatis jenis dataset dan validasi kolom.</small></div>
+              <span class="tag blue">Auto-Detect</span>
+            </div>
+            <div class="calendar-item">
+              <div class="calendar-date"><strong>POST</strong><small>API</small></div>
+              <div><strong>/api/datasets/unified-upload</strong><small>Upload terpadu dengan eksekusi Dual ML Pipeline.</small></div>
+              <span class="tag green">Unified Upload</span>
+            </div>
+            <div class="calendar-item">
+              <div class="calendar-date"><strong>GET</strong><small>API</small></div>
+              <div><strong>/api/datasets/history</strong><small>Riwayat batch upload terpadu (10 kolom lengkap).</small></div>
+              <span class="tag amber">History</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Input Transaksi Uji (JSON)</h2>
+            <p>Skema input fitur relasional.</p>
+          </div>
+          <button id="loadExample" class="btn secondary small" type="button">Load Example</button>
+        </div>
+        <textarea class="json-input" id="transactionJson" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="JSON fitur transaksi"></textarea>
+        <div class="model-threshold">
+          <div>
+            <label class="field-label" for="threshold">Ambang SUSPICIOUS (%)</label>
+            <input class="field" id="threshold" type="number" min="0" max="100" step="5" value="50">
+          </div>
+          <button class="btn primary" id="predictButton" type="button">Predict Risk</button>
+        </div>
+        <div id="predictionError" class="error-box" role="alert" style="display:none"></div>
+        <div id="predictionResult" class="result-box" aria-live="polite">
+          <div class="result-head">
+            <span id="predictionLabel" class="result-label">—</span>
+            <span id="riskNumber" class="result-number">—</span>
+          </div>
+          <div class="meter" style="height:7px;margin:10px 0 12px"><span id="riskMeter" style="width:0"></span></div>
+          <div id="predictionMessage" class="muted" style="font-size:10px"></div>
+          <div class="summary-grid" style="margin-top:12px">
+            <div class="summary-item"><span>Fitur terisi</span><strong id="providedCount">—</strong></div>
+            <div class="summary-item"><span>Fitur kosong</span><strong id="missingCount">—</strong></div>
+            <div class="summary-item"><span>Ambang batas</span><strong id="thresholdUsed">—</strong></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/data-operations.js"></script>
+{% endblock %}

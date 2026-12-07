@@ -1,0 +1,392 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Alert Queue{% endblock %}
+{% block page_title %}Alert Queue &amp; Triage{% endblock %}
+{% block page_subtitle %}Prioritized stream of suspicious alerts flagged by detection engines.{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="/static/css/alert-queue.css">
+<link rel="stylesheet" href="/static/css/alert-detail.css">
+{% endblock %}
+
+{% block content %}
+<section class="view active alert-queue-view" id="view-alerts" data-title="Alert Queue Management" data-subtitle="Manage and triage incoming AML threat and compliance alerts.">
+  <!-- =====================================================================
+       STATE 1: ALERT QUEUE LIST & TRIAGE VIEW
+       ===================================================================== -->
+  <div id="alertQueueListSection">
+    <div class="page-heading">
+      <div>
+        <span class="editorial-eyebrow">MONITORING &amp; TRIAGE</span>
+        <h1 class="page-title">Alert Queue <em>&amp; Investigation</em></h1>
+        <p class="page-subtitle">Prioritized stream of suspicious alerts flagged by unsupervised and supervised machine learning engines.</p>
+      </div>
+      <div class="button-row">
+        <button class="btn secondary" id="exportAlertsBtn">Export CSV</button>
+        <button class="btn" id="openSelectedAlertBtn">Open Selected Account</button>
+      </div>
+    </div>
+
+    <!-- GLOBAL DATASET SELECTOR -->
+    <div id="globalDatasetSelectorContainer"></div>
+
+    <!-- FILTER PANEL -->
+    <section class="panel filter-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Alert Filter Engine <span class="tag cyan">Account Stream</span></h2>
+          <p class="muted">Triage dan filter akun terindikasi mencurigakan berdasarkan batch upload, prioritas, tipe deteksi, atau agregasi seluruh data.</p>
+        </div>
+        <button class="subtle-action" id="resetAlertFilters">Reset All Filters</button>
+      </div>
+      <div class="filter-grid">
+        <input id="alertSearch" class="field" type="search" placeholder="Cari Account ID atau nama Customer...">
+        <select id="alertPriorityFilter" class="field-select">
+          <option value="">Priority: All</option>
+          <option value="CRITICAL">Priority: Critical</option>
+          <option value="HIGH">Priority: High</option>
+          <option value="MEDIUM">Priority: Medium</option>
+          <option value="LOW">Priority: Low</option>
+        </select>
+        <select id="alertTypeFilter" class="field-select">
+          <option value="">Detection Type: All</option>
+          <option value="FRAUD">Fraud</option>
+          <option value="AML">AML</option>
+        </select>
+        <select id="alertAssigneeFilter" class="field-select">
+          <option value="">Assigned: Anyone</option>
+          <option value="Andi Saputra">Andi Saputra</option>
+          <option value="Analyst User">Analyst User</option>
+          <option value="Administrator FCIP">Administrator FCIP</option>
+          <option value="Budi Santoso">Budi Santoso</option>
+          <option value="Faisal Rahman">Faisal Rahman</option>
+          <option value="Unassigned">Unassigned</option>
+        </select>
+        <select id="alertStatusFilter" class="field-select">
+          <option value="">Status: All</option>
+          <option value="OPEN">OPEN</option>
+          <option value="IN PROGRESS">IN PROGRESS</option>
+          <option value="UNDER INVESTIGATION">UNDER INVESTIGATION</option>
+          <option value="ESCALATED">ESCALATED</option>
+          <option value="CLOSED">CLOSED</option>
+        </select>
+      </div>
+      <div class="filter-footer">
+        <span id="alertCountText" class="muted" style="font-size:11px">Menampilkan akun terindikasi</span>
+        <div></div>
+      </div>
+    </section>
+
+    <!-- TABLE PANEL -->
+    <section class="panel table-panel">
+      <div class="table-toolbar">
+        <div>
+          <strong>Incoming Alert Records</strong><br>
+          <small id="alertQueueHint" class="muted">Akun terindikasi mencurigakan dari Fraud dan AML · Diurutkan skor risiko tertinggi &amp; volume alert.</small>
+        </div>
+        <span class="tag gray" id="alertQueueSource">Dataset active</span>
+      </div>
+      <div class="table-wrap">
+        <table class="critical-accounts-table">
+          <thead>
+            <tr>
+              <th class="nowrap" style="width:50px">No.</th>
+              <th>Account ID</th>
+              <th>Customer</th>
+              <th>Alert Type</th>
+              <th>Priority</th>
+              <th class="nowrap text-right" style="text-align:right">Total Alerts</th>
+              <th class="nowrap text-right" style="text-align:right">Highest Risk Score</th>
+              <th class="nowrap text-right" style="text-align:right">Total Transaction Amount</th>
+              <th>Status</th>
+              <th>Analyst</th>
+            </tr>
+          </thead>
+          <tbody id="alertQueueBody"></tbody>
+        </table>
+      </div>
+      <div class="pagination">
+        <span id="alertPaginationText">Page 1</span>
+        <div class="page-nums">
+          <button id="alertPrevPage" type="button" disabled>Previous</button>
+          <button id="alertNextPage" type="button" disabled>Next</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =====================================================================
+       STATE 2: FULL-PAGE ACCOUNT INVESTIGATION DETAIL VIEW
+       ===================================================================== -->
+  <div id="accountInvestigationView" style="display:none">
+    <!-- Top Investigation Action Bar -->
+    <div class="inv-top-bar">
+      <div class="inv-top-left">
+        <button type="button" class="btn secondary" id="backToAlertQueueBtn">← Kembali ke Alert Queue</button>
+        <div class="inv-breadcrumb">
+          <span class="editorial-eyebrow" style="margin-bottom:0">ACCOUNT INVESTIGATION WORKSPACE</span>
+          <small class="muted" id="invContextSubtitle">Investigasi menyeluruh terintegrasi MariaDB</small>
+        </div>
+      </div>
+      <div class="inv-top-actions">
+        <span id="invExistingCaseBadge" style="display:none"></span>
+        <button type="button" class="btn" id="createCaseFromInvestigationBtn">+ Create Case</button>
+      </div>
+    </div>
+
+    <!-- Loading state -->
+    <div id="acctInvLoading" class="panel acct-modal-loading" style="display:none">
+      Memuat profil investigasi lengkap akun dari database MariaDB...
+    </div>
+
+    <!-- Main Full-Page Investigation Content -->
+    <div id="acctInvContent" style="display:none;flex-direction:column;gap:16px">
+      <!-- Detail Header Banner -->
+      <div class="detail-banner">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <span class="tag gray" id="acctInvAccountPill">ACCT</span>
+            <span class="tag cyan" id="acctModalTypeTag">ALL CONTEXT</span>
+            <span class="tag red" id="acctRiskPill">RISK: HIGH</span>
+          </div>
+          <h1 class="detail-title" id="acctInvBannerTitle">—</h1>
+          <p class="detail-sub" id="acctInvBannerSub">—</p>
+        </div>
+        <div class="button-row">
+          <span class="pill-tag" id="acctInvPrimaryAlertTag">Alerts: —</span>
+          <a class="btn secondary small" href="/cases" id="invGoToCasesLink" data-roles="admin,investigator,supervisor,auditor">Buka Case Management</a>
+        </div>
+      </div>
+
+      <!-- A. ACCOUNT SUMMARY -->
+      <section class="panel acct-section">
+        <div class="acct-section-title">
+          <span>A. Ringkasan Akun (Account Summary)</span>
+          <span class="muted" style="font-size:11px;text-transform:none;letter-spacing:0">Metrik profil akun &amp; eksposur agregat</span>
+        </div>
+        <div class="inv-summary-grid">
+          <div class="inv-metric-card"><small>Customer Name</small><strong id="acctSummaryName">—</strong></div>
+          <div class="inv-metric-card"><small>Account ID</small><strong id="acctSummaryId" class="mono">—</strong></div>
+          <div class="inv-metric-card"><small>Account Type</small><strong id="acctSummaryType">—</strong></div>
+          <div class="inv-metric-card"><small>Currency</small><strong id="acctSummaryCurrency">—</strong></div>
+          <div class="inv-metric-card"><small>Account Status</small><strong id="acctSummaryStatus">—</strong></div>
+          <div class="inv-metric-card"><small>Total Alerts</small><strong id="acctSummaryAlerts" style="color:var(--red)">—</strong></div>
+          <div class="inv-metric-card"><small>Total Transactions</small><strong id="acctSummaryTxCount" style="color:var(--accent)">—</strong></div>
+          <div class="inv-metric-card"><small>Total Transaction Amount</small><strong id="acctSummaryTotalAmount">—</strong></div>
+          <div class="inv-metric-card"><small>Suspicious Transaction Amount</small><strong id="acctSummarySuspAmount" style="color:var(--red)">—</strong></div>
+          <div class="inv-metric-card"><small>Risk Score</small><strong id="acctSummaryRiskScore" style="color:var(--amber)">—</strong></div>
+          <div class="inv-metric-card"><small>Risk Level</small><strong id="acctSummaryRiskLevel">—</strong></div>
+        </div>
+      </section>
+
+      <!-- B. FRAUD & AML PIPELINE CORRELATION (STRICT CONDITIONAL) -->
+      <section class="panel acct-section" id="acctCrossPipelineSection" style="display:none">
+        <div class="acct-section-title">
+          <span id="acctCrossPipelineHeading">B. Korelasi &amp; Deteksi Pipeline</span>
+          <span class="tag cyan" id="acctCrossCorrBadge" style="font-size:10px">Pipeline Context</span>
+        </div>
+        <div id="acctCrossPipelineGrid" style="display:grid;gap:12px">
+          <!-- Populated conditionally: Fraud only, AML only, or Both -->
+        </div>
+      </section>
+
+      <!-- C. INVESTIGATION DETAILS WITH TABS -->
+      <div class="tabs" id="invDetailTabs">
+        <button type="button" class="tab active" data-inv-tab="overview">Overview</button>
+        <button type="button" class="tab" data-inv-tab="factors">Risk Factors</button>
+        <button type="button" class="tab" data-inv-tab="transactions">Transactions</button>
+        <button type="button" class="tab" data-inv-tab="subject">Subject Profile</button>
+        <button type="button" class="tab" data-inv-tab="rule">Detection Logic</button>
+        <button type="button" class="tab" data-inv-tab="case">Case History</button>
+      </div>
+
+      <!-- TAB 1: OVERVIEW -->
+      <div class="inv-tab-pane active" data-inv-pane="overview">
+        <div class="detail-layout">
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <!-- Alert Breakdown Table -->
+            <section class="panel">
+              <div class="panel-head">
+                <h2>Alert Details Terdeteksi</h2>
+                <span class="tag gray" id="invAlertsCountBadge">0 Alerts</span>
+              </div>
+              <div class="table-wrap" style="max-height:260px;overflow-y:auto">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Alert ID</th>
+                      <th>Tipe</th>
+                      <th>Priority</th>
+                      <th>Skor</th>
+                      <th>Pola / Modus</th>
+                      <th>Nominal (IDR)</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="invAlertsTableBody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Transaction Pattern Analysis -->
+            <section class="panel">
+              <div class="panel-head" style="flex-wrap:wrap;gap:8px">
+                <div>
+                  <h2>Analisis Pola Transaksi (Transaction Pattern Analysis)</h2>
+                  <small id="acctPatternScaleLabel" class="muted" style="font-size:11px;display:block">Skala adaptif otomatis</small>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                  <div id="acctPatternGranularityBar" style="display:inline-flex;border:1px solid var(--border);border-radius:3px;overflow:hidden;font-size:10px">
+                    <button type="button" class="btn ghost small pattern-gran-btn active" data-granularity="auto" style="padding:3px 7px;border:none;border-radius:0;font-size:10px">Auto</button>
+                    <button type="button" class="btn ghost small pattern-gran-btn" data-granularity="hour" style="padding:3px 7px;border:none;border-left:1px solid var(--border);border-radius:0;font-size:10px">Jam</button>
+                    <button type="button" class="btn ghost small pattern-gran-btn" data-granularity="day" style="padding:3px 7px;border:none;border-left:1px solid var(--border);border-radius:0;font-size:10px">Tanggal</button>
+                    <button type="button" class="btn ghost small pattern-gran-btn" data-granularity="month" style="padding:3px 7px;border:none;border-left:1px solid var(--border);border-radius:0;font-size:10px">Bulan</button>
+                  </div>
+                  <span class="muted" style="font-size:11px"><span style="color:var(--accent)">■ Masuk (IN)</span> &nbsp; <span style="color:var(--red)">■ Keluar (OUT)</span></span>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:14px">
+                <div>
+                  <div id="acctPatternChartWrap" style="height:165px;background:var(--bg-secondary);border:1px solid var(--border-hairline);border-radius:2px;padding:12px;display:flex;align-items:flex-end;gap:10px;justify-content:space-around;overflow-x:auto"></div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:10px">
+                  <div style="font-size:11px;color:var(--text-muted)">Komposisi Transaksi:</div>
+                  <div id="acctNormalSuspMeter" style="font-size:11px;display:flex;flex-direction:column;gap:6px"></div>
+                  <div style="font-size:11px;color:var(--text-muted);margin-top:4px">Channel Digunakan:</div>
+                  <div id="acctChannelsList" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Investigation Timeline -->
+            <section class="panel">
+              <div class="panel-head">
+                <h2>Investigation Timeline</h2>
+                <span class="muted" style="font-size:11px">Kronologi deteksi &amp; audit trail</span>
+              </div>
+              <ul class="timeline" id="invTimelineList"></ul>
+            </section>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <!-- Risk Assessment -->
+            <section class="panel">
+              <div class="panel-head">
+                <h2>Risk Assessment</h2>
+                <span class="tag amber" id="invHandlingStatusTag">Under Review</span>
+              </div>
+              <div class="risk-score-head">
+                <div class="risk-score-circle" id="invRiskCircle">0%</div>
+                <div>
+                  <strong id="invRiskHeadline" style="display:block;font-size:13px">—</strong>
+                  <small class="muted" id="invRiskPrioritySub">—</small>
+                </div>
+              </div>
+              <div class="factor-list" id="invFactorMeters"></div>
+            </section>
+
+            <!-- Recommendations & Risk Management -->
+            <section class="panel">
+              <div class="panel-head">
+                <h2>Rekomendasi &amp; Manajemen Risiko</h2>
+              </div>
+              <div id="acctRecommendationsList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px"></div>
+              <div id="acctRiskMgmtBody" style="font-size:11px;display:flex;flex-direction:column;gap:8px"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: RISK FACTORS -->
+      <div class="inv-tab-pane" data-inv-pane="factors" style="display:none">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Faktor Risiko &amp; Atribusi Anomali Akun</h2>
+            <span class="tag cyan">ML Feature Signals</span>
+          </div>
+          <div id="invFactorsFullPanel" style="display:flex;flex-direction:column;gap:12px"></div>
+        </section>
+      </div>
+
+      <!-- TAB 3: TRANSACTIONS -->
+      <div class="inv-tab-pane" data-inv-pane="transactions" style="display:none">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Riwayat Transaksi Terkait (Related Transactions)</h2>
+            <span class="muted" style="font-size:11px">Data transaksi historis dari database MariaDB</span>
+          </div>
+          <div class="table-wrap" style="max-height:480px;overflow-y:auto">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID Transaksi</th>
+                  <th>Waktu UTC</th>
+                  <th style="text-align:center">Arah</th>
+                  <th style="text-align:right">Jumlah (IDR)</th>
+                  <th>Channel</th>
+                  <th>Tipe</th>
+                  <th style="text-align:center">Prediksi</th>
+                  <th style="text-align:center">Skor Risiko</th>
+                  <th style="text-align:center">Status</th>
+                </tr>
+              </thead>
+              <tbody id="acctRelatedTxBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 4: SUBJECT PROFILE -->
+      <div class="inv-tab-pane" data-inv-pane="subject" style="display:none">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Profil Nasabah &amp; Verifikasi KYC (Subject Profile)</h2>
+            <span class="tag green" id="invSubjectKycBadge">KYC VERIFIED</span>
+          </div>
+          <div class="summary-grid" id="invSubjectProfileGrid"></div>
+        </section>
+      </div>
+
+      <!-- TAB 5: DETECTION LOGIC -->
+      <div class="inv-tab-pane" data-inv-pane="rule" style="display:none">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Logika Deteksi &amp; Model Pipeline</h2>
+            <span class="tag gray">Fraud &amp; AML Scoring Engine</span>
+          </div>
+          <div id="invDetectionLogicPanel" style="display:flex;flex-direction:column;gap:12px"></div>
+        </section>
+      </div>
+
+      <!-- TAB 6: CASE HISTORY -->
+      <div class="inv-tab-pane" data-inv-pane="case" style="display:none">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Case History &amp; Eskalasi Akun</h2>
+            <button type="button" class="btn small" id="invCreateCaseTabBtn">+ Create Case</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Case ID</th>
+                  <th>Detection Type</th>
+                  <th>Priority / Risk</th>
+                  <th>Risk Score</th>
+                  <th>Status</th>
+                  <th>Assignee</th>
+                  <th>Created</th>
+                  <th id="invCaseHistoryActionCol" data-roles="admin,investigator,supervisor,auditor">Action</th>
+                </tr>
+              </thead>
+              <tbody id="invCaseHistoryBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/alert-queue.js"></script>
+{% endblock %}

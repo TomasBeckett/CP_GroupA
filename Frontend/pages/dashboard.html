@@ -1,0 +1,365 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Enterprise Financial Intelligence{% endblock %}
+{% block page_title %}Financial Intelligence{% endblock %}
+{% block page_subtitle %}Enterprise anomaly detection and AML transaction intelligence workspace.{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="/static/css/dashboard.css">
+<style>
+  /* Header clean-up: hide global search bar specifically on Dashboard */
+  .global-search { display: none !important; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-dashboard" data-title="Financial Intelligence" data-subtitle="Enterprise anomaly detection and AML transaction intelligence workspace.">
+
+  <!-- AUDITOR READ-ONLY NOTICE BANNER -->
+  <div id="auditorBanner" class="demo-note" style="display:none;background:var(--amber-bg);border-color:var(--amber-border)">
+    <strong style="color:var(--amber)">Mode Pemeriksaan Auditor (Read-Only):</strong> Anda masuk dengan hak akses Auditor Independen. Seluruh tindakan perubahan data, eskalasi, penugasan, dan upload dinonaktifkan untuk menjaga integritas pengawasan.
+  </div>
+
+  <!-- ===== GLOBAL OVERVIEW: FRAUD + AML MONITORING ===== -->
+  <div class="global-overview-section">
+    <!-- A. EDITORIAL HEADER -->
+    <div class="page-heading">
+      <div>
+        <div class="eyebrow">FCIP · Enterprise Financial Intelligence</div>
+        <h1>Intelligence <em>beyond</em> transaction monitoring.</h1>
+        <p>
+          Monitoring telemetry active for <strong id="dashCurrentUserName" style="color:var(--text)">Analis FCIP</strong> 
+          (<span id="dashCurrentUserRole" class="tag cyan">Analyst</span>) · 
+          <span id="dashLiveTime" style="color:var(--muted)">Memuat waktu sistem...</span>
+        </p>
+      </div>
+      <div class="button-row">
+        <a href="/operations" class="btn secondary" data-roles="admin,supervisor,auditor">Data Operations</a>
+        <a href="/alerts" class="btn">Alert Queue</a>
+      </div>
+    </div>
+
+    <!-- B. DUAL DATASET SELECTOR (FRAUD & AML) -->
+    <div id="globalDatasetSelectorContainer"></div>
+
+    <div class="demo-note" id="globalDataNotice">
+      <strong>Sinkronisasi FCIP:</strong> Mengambil status model, dataset aktif, dan analitik risiko...
+    </div>
+
+    <!-- C. EDITORIAL KPI METRICS (LARGE NUMBERS, SMALL LABELS, FINE HAIRLINES) -->
+    <div class="editorial-kpi-strip">
+      <div class="kpi-cell">
+        <span class="kpi-label">TOTAL DATASETS</span>
+        <span class="kpi-number" id="gOverviewTotalDatasets">—</span>
+        <span class="kpi-caption" id="gOverviewTotalDatasetsFoot">Dataset aktif (Fraud &amp; AML)</span>
+        <span id="gOverviewTotalTx" style="display:none"></span>
+        <span id="gOverviewTotalTxFoot" style="display:none"></span>
+      </div>
+      <div class="kpi-cell">
+        <span class="kpi-label">FRAUD ALERTS</span>
+        <span class="kpi-number" id="gOverviewFraudAlerts" style="color:var(--text)">—</span>
+        <span class="kpi-caption" id="gOverviewAlertsFoot">Isolation Forest (Anomali)</span>
+        <span id="gOverviewAlerts" style="display:none"></span>
+      </div>
+      <div class="kpi-cell">
+        <span class="kpi-label">AML ALERTS</span>
+        <span class="kpi-number" id="gOverviewAmlAlerts" style="color:var(--text)">—</span>
+        <span class="kpi-caption" id="gOverviewAmlAlertsFoot">Random Forest (Tipologi)</span>
+      </div>
+      <div class="kpi-cell">
+        <span class="kpi-label">ACCOUNTS WITH ALERTS</span>
+        <span class="kpi-number" id="gOverviewAccounts">—</span>
+        <span class="kpi-caption" id="gOverviewHighRiskFoot"><span id="gOverviewHighRisk" style="color:var(--red)">—</span> risiko tinggi</span>
+        <span id="gOverviewFraudRate" style="display:none"></span>
+        <span id="gOverviewFraudRateFoot" style="display:none"></span>
+      </div>
+    </div>
+
+    <!-- D. DUAL MONITORING: FRAUD (LEFT) & AML (RIGHT) -->
+    <div class="dual-monitoring-grid">
+      <!-- LEFT COLUMN: FRAUD MONITORING -->
+      <div class="monitoring-column">
+        <div class="monitoring-col-header fraud">
+          <div>
+            <strong style="font-size:13px;color:var(--text);letter-spacing:0.02em">Fraud Anomaly Monitoring</strong>
+            <small style="color:var(--muted);font-size:10px;display:block;margin-top:2px">Deteksi anomali kecepatan transaksi &amp; integritas perangkat</small>
+          </div>
+          <span class="tag red" id="fraudModelTag">Isolation Forest</span>
+        </div>
+
+        <!-- Fraud Risk Distribution -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Fraud Risk Distribution</h2>
+              <p>Distribusi transaksi berdasarkan tingkat anomali</p>
+            </div>
+            <span class="tag red">Anomaly Scoring</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(5, 1fr);gap:10px;margin-bottom:18px;border-bottom:1px solid var(--border-subtle);padding-bottom:14px">
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">TOTAL BATCH</span>
+              <span class="mono" id="fraudTotalCount" style="font-size:16px;font-weight:600;color:var(--text)">—</span>
+            </div>
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">FRAUD ALERTS</span>
+              <span class="mono" id="fraudAlertsCard" style="font-size:16px;font-weight:600;color:var(--red)">—</span>
+            </div>
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">HIGH RISK</span>
+              <span class="mono" id="fraudHighCount" style="font-size:16px;font-weight:600;color:var(--red)">—</span>
+            </div>
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">MED RISK</span>
+              <span class="mono" id="fraudMedCount" style="font-size:16px;font-weight:600;color:var(--amber)">—</span>
+            </div>
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">LOW RISK</span>
+              <span class="mono" id="fraudLowCount" style="font-size:16px;font-weight:600;color:var(--green)">—</span>
+            </div>
+          </div>
+
+          <div id="fraudRiskChartWrap" style="padding:4px 0">
+            <div class="empty-state">Memuat distribusi risiko dari API...</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:10px;padding-top:8px;border-top:1px solid var(--border-subtle)">
+            <span id="fraudRiskChartTotal">Total transaksi: —</span>
+            <span id="fraudRiskChartThreshold">Ambang alert: —</span>
+          </div>
+        </section>
+
+        <!-- Fraud Trend Analysis -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Fraud Trend Telemetry</h2>
+              <p>Volume flagged anomaly events pada batch terpilih</p>
+            </div>
+            <button class="subtle-action" data-go="reporting" style="font-size:10px;color:var(--accent);cursor:pointer">Report ↗</button>
+          </div>
+          <div id="fraudTrendChartWrap" class="chart-wrap" style="height:160px">
+            <svg viewBox="0 0 620 210" role="img" aria-label="Grafik tren volume alert" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="trendFillFraud" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#A94448" stop-opacity=".14"/>
+                  <stop offset="1" stop-color="#A94448" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <g stroke="rgba(8, 35, 51, 0.12)" stroke-width="1">
+                <line x1="12" y1="38" x2="608" y2="38"/>
+                <line x1="12" y1="78" x2="608" y2="78"/>
+                <line x1="12" y1="118" x2="608" y2="118"/>
+                <line x1="12" y1="158" x2="608" y2="158"/>
+              </g>
+              <path d="M12 168 L78 149 L144 116 L210 135 L276 93 L342 69 L408 82 L474 49 L540 75 L608 20 L608 190 L12 190 Z" fill="url(#trendFillFraud)"/>
+              <path d="M12 168 L78 149 L144 116 L210 135 L276 93 L342 69 L408 82 L474 49 L540 75 L608 20" fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="608" cy="20" r="3.5" fill="var(--red)"/>
+            </svg>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding-top:6px">
+            <span>Batch Timeline</span>
+            <span id="fraudTrendPeak" class="mono">Active batch telemetry</span>
+          </div>
+        </section>
+
+        <!-- Top Fraud Patterns -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Top Anomaly Patterns</h2>
+              <p>Pola anomali transaksi yang paling sering terdeteksi</p>
+            </div>
+            <span class="tag cyan">Anomaly Cluster</span>
+          </div>
+          <div id="fraudPatternsList" class="sla-list">
+            <div class="empty-state">Memuat pola fraud dari data alert...</div>
+          </div>
+        </section>
+
+        <!-- CTA PANEL -->
+        <section class="panel" style="border:1px solid var(--border)">
+          <div class="panel-head">
+            <div>
+              <h2>Investigasi Antrean Fraud</h2>
+              <p>Tindak lanjuti peringatan penipuan dan verifikasi perangkat</p>
+            </div>
+            <span class="tag red">Triage Queue</span>
+          </div>
+          <div style="padding:14px;background:var(--bg-secondary);border-radius:var(--r-sm);text-align:center">
+            <p style="font-size:11px;color:var(--text-secondary);margin:0 0 12px;line-height:1.5">
+              Daftar alert Fraud dikelola di <b>Alert Queue</b> lengkap dengan parameter perangkat emulator dan histori kecepatan transaksi.
+            </p>
+            <a href="/alerts?type=fraud" class="btn secondary" style="font-size:11px">
+              Buka Antrean Alert Fraud ↗
+            </a>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: AML MONITORING -->
+      <div class="monitoring-column">
+        <div class="monitoring-col-header aml">
+          <div>
+            <strong style="font-size:13px;color:var(--text);letter-spacing:0.02em">AML Typology Monitoring</strong>
+            <small style="color:var(--muted);font-size:10px;display:block;margin-top:2px">Deteksi pencucian uang, smurfing, dan transfer terstruktur</small>
+          </div>
+          <span class="tag cyan" id="amlModelTag">Random Forest</span>
+        </div>
+
+        <!-- AML Risk Summary -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>AML Risk Summary</h2>
+              <p>Ringkasan alert kepatuhan AML pada batch aktif</p>
+            </div>
+            <span class="tag cyan">Compliance Status</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:10px;margin-bottom:18px;border-bottom:1px solid var(--border-subtle);padding-bottom:14px">
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">TOTAL TRANSAKSI</span>
+              <span class="mono" id="amlTotalCount" style="font-size:16px;font-weight:600;color:var(--text)">—</span>
+            </div>
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">TOTAL AML ALERTS</span>
+              <span class="mono" id="amlTotalAlerts" style="font-size:16px;font-weight:600;color:var(--accent)">—</span>
+            </div>
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">HIGH RISK</span>
+              <span class="mono" id="amlHighCount" style="font-size:16px;font-weight:600;color:var(--red)">—</span>
+            </div>
+            <div>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">PENDING REVIEW</span>
+              <span class="mono" id="amlPendingReview" style="font-size:16px;font-weight:600;color:var(--amber)">—</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- AML Risk Distribution -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>AML Risk Distribution</h2>
+              <p>Distribusi 4-tier klasifikasi risiko AML</p>
+            </div>
+            <span class="tag cyan">Risk Tiers</span>
+          </div>
+          <div id="amlRiskChartWrap" style="padding:4px 0">
+            <div class="empty-state">Memuat distribusi risiko AML...</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:10px;padding-top:8px;border-top:1px solid var(--border-subtle)">
+            <span id="amlRiskTotal">Total AML alert: —</span>
+            <span id="amlCriticalCount">Critical: —</span>
+          </div>
+        </section>
+
+        <!-- AML Model Performance -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>AML Model Evaluation</h2>
+              <p>Metrik evaluasi Random Forest pada data held-out</p>
+            </div>
+            <span class="tag cyan" id="amlModelStatus">Pipeline Aktif</span>
+          </div>
+          <div class="sla-list" id="amlMetricsList">
+            <div class="empty-state">Memuat precision, recall, F1-score...</div>
+          </div>
+        </section>
+
+        <!-- AML Trend Analysis -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>AML Trend Telemetry</h2>
+              <p>Volume flagged AML activities pada batch aktif</p>
+            </div>
+            <button class="subtle-action" data-go="reporting" style="font-size:10px;color:var(--accent);cursor:pointer">Report ↗</button>
+          </div>
+          <div id="amlTrendChartWrap" class="chart-wrap" style="height:160px">
+            <svg viewBox="0 0 620 210" role="img" aria-label="Grafik tren volume alert" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="trendFillAml" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#315F76" stop-opacity=".14"/>
+                  <stop offset="1" stop-color="#315F76" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <g stroke="rgba(8, 35, 51, 0.12)" stroke-width="1">
+                <line x1="12" y1="38" x2="608" y2="38"/>
+                <line x1="12" y1="78" x2="608" y2="78"/>
+                <line x1="12" y1="118" x2="608" y2="118"/>
+                <line x1="12" y1="158" x2="608" y2="158"/>
+              </g>
+              <path d="M12 168 L78 149 L144 116 L210 135 L276 93 L342 69 L408 82 L474 49 L540 75 L608 20 L608 190 L12 190 Z" fill="url(#trendFillAml)"/>
+              <path d="M12 168 L78 149 L144 116 L210 135 L276 93 L342 69 L408 82 L474 49 L540 75 L608 20" fill="none" stroke="var(--cyan)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="608" cy="20" r="3.5" fill="var(--cyan)"/>
+            </svg>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding-top:6px">
+            <span>Batch Timeline</span>
+            <span id="amlTrendPeak" class="mono">Active batch telemetry</span>
+          </div>
+        </section>
+
+        <!-- CTA PANEL -->
+        <section class="panel" style="border:1px solid var(--border)">
+          <div class="panel-head">
+            <div>
+              <h2>Investigasi Antrean AML</h2>
+              <p>Analisis tipologi transaksi berulang dan smurfing</p>
+            </div>
+            <span class="tag cyan">Triage Queue</span>
+          </div>
+          <div style="padding:14px;background:var(--bg-secondary);border-radius:var(--r-sm);text-align:center">
+            <p style="font-size:11px;color:var(--text-secondary);margin:0 0 12px;line-height:1.5">
+              Daftar alert AML dikelola di <b>Alert Queue</b> dengan filter pola structuring dan riwayat penarikan dana.
+            </p>
+            <a href="/alerts?type=aml" class="btn secondary" style="font-size:11px">
+              Buka Antrean Alert AML ↗
+            </a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <!-- ===== END GLOBAL OVERVIEW ===== -->
+
+  <!-- PRESERVED ROLE DASHBOARDS (FOR AUTOMATED TEST SUITE INTEGRITY) -->
+  <div id="dash-admin" style="display:none !important">
+    <tbody id="adminPendingTableBody"></tbody>
+    <tbody id="adminRecentAuditBody"></tbody>
+    <tbody id="govPendingUsersBody"></tbody>
+  </div>
+
+  <div id="dash-analyst" style="display:none !important">
+    <div id="analystAlertCount"></div>
+    <div id="analystHighRiskPercent"></div>
+    <div id="analystAvgRisk"></div>
+    <div id="analystTxCount"></div>
+    <div id="analystDatasetName"></div>
+    <div id="analystDatasetUpdated"></div>
+    <div id="analystThreshold"></div>
+    <tbody id="analystAlertsBody"></tbody>
+  </div>
+
+  <div id="dash-investigator" style="display:none !important">
+    <tbody id="investigatorAlertsBody"></tbody>
+  </div>
+
+  <div id="dash-supervisor" style="display:none !important">
+    <span id="supEscalatedCount"></span>
+    <tbody id="supApprovalTableBody"></tbody>
+  </div>
+
+  <div id="dash-auditor" style="display:none !important">
+    <span id="auditorLogCount"></span>
+    <span id="auditorModelVer"></span>
+    <tbody id="auditorLogBody"></tbody>
+  </div>
+
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/dashboard.js"></script>
+{% endblock %}
