@@ -11,11 +11,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.app import app
+from backend.services.auth_service import create_access_token
 
 
 class TestReporting:
     def setup_method(self):
         self.client = app.test_client()
+        token = create_access_token({"user_id": "test-admin", "role": "admin"})
+        self.headers = {"Authorization": f"Bearer {token}"}
 
     def test_stats_apply_type_risk_and_date_scope(self):
         queries = []
@@ -66,7 +69,10 @@ class TestReporting:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
         ):
-            response = self.client.get("/api/reporting/stats?type=fraud&risk=high&window=7d")
+            response = self.client.get(
+                "/api/reporting/stats?type=fraud&risk=high&window=7d",
+                headers=self.headers,
+            )
 
         assert response.status_code == 200, response.get_json()
         payload = response.get_json()
@@ -119,7 +125,10 @@ class TestReporting:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
         ):
-            response = self.client.get("/api/reporting/export?type=cases&risk=high&window=30d")
+            response = self.client.get(
+                "/api/reporting/export?type=cases&risk=high&window=30d",
+                headers=self.headers,
+            )
 
         assert response.status_code == 200
         assert response.mimetype == "text/csv"
@@ -157,7 +166,10 @@ class TestReporting:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
         ):
-            response = self.client.get("/api/reporting/export?type=aml&risk=low&window=current_batch")
+            response = self.client.get(
+                "/api/reporting/export?type=aml&risk=low&window=current_batch",
+                headers=self.headers,
+            )
 
         assert response.status_code == 200
         query, params = queries[-1]
@@ -170,8 +182,14 @@ class TestReporting:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor"
         ) as get_cursor:
-            stats = self.client.get("/api/reporting/stats?type=unknown")
-            export = self.client.get("/api/reporting/export?window=90d")
+            stats = self.client.get(
+                "/api/reporting/stats?type=unknown",
+                headers=self.headers,
+            )
+            export = self.client.get(
+                "/api/reporting/export?window=90d",
+                headers=self.headers,
+            )
 
         assert stats.status_code == 400
         assert export.status_code == 400
