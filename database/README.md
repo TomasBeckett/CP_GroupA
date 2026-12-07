@@ -44,9 +44,11 @@ Pipeline training tetap memilih `FCIP_Transaction_350000_FK_FIXED.csv` bila file
   - `upload_batches`: Riwayat metadata unggahan file transaksi.
 - **`migrations/002_screening_entities.sql`**: Migrasi aditif untuk database yang sudah memakai skema awal.
   - Membuat `screening_entities`, daftar watchlist PEP/sanksi yang dikelola operator; tabel kosong sampai sumber resmi dimasukkan.
+- **`migrations/003_monitoring_rules.sql`**: Membuat `monitoring_rules` dan menyemai aturan demo yang dipakai langsung oleh pipeline Fraud.
+  - Migrasi bersifat aditif; perubahan toggle/threshold disimpan di database dan hanya memengaruhi batch scoring berikutnya.
+  - Aturan tujuan berisiko dimulai nonaktif dengan daftar negara kosong. Konfigurasikan hanya dengan kebijakan/sumber yang disetujui.
 
-Skema utama untuk inisialisasi database berada di `schema.sql`. Setelah perubahan skema, jalankan `python database/init_database.py` pada database deployment sebelum memakai endpoint screening.
-Untuk database yang sudah berisi data, terapkan migrasi tambahan secara berurutan dari `migrations/002_screening_entities.sql`.
+Skema utama untuk database baru berada di `schema.sql`; gunakan `python database/init_database.py` hanya untuk inisialisasi instalasi baru. Untuk database yang sudah berisi data, terapkan migrasi tambahan secara berurutan melalui klien MySQL/MariaDB (atau tab SQL phpMyAdmin). Jangan jalankan ulang inisialisasi pada database demo yang sudah berisi data.
 
 - **`seeds/`**:
   - `import_reference_data.py`: Skrip impor data nasabah, rekening, dan perangkat ke MariaDB.
