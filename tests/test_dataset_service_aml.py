@@ -15,7 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import backend.services.dataset_service as dataset_service
-from backend.aml.random_forest import prepare_aml_features
+from backend.aml.random_forest import FEATURES, prepare_aml_features
 from backend.services.ml_service import get_models
 
 
@@ -85,6 +85,51 @@ class DatasetServiceAMLTests(unittest.TestCase):
         self.assertEqual(scored.loc[0, "source_label"], "NEW_UPLOAD")
         self.assertEqual(scored.loc[0, "synthetic_pattern"], "BATCH_UPLOAD")
         persist.assert_called_once()
+
+    def test_primary_v3_model_takes_precedence_over_legacy_batch_model(self):
+        class FakeModel:
+            classes_ = [0, 1]
+            decision_threshold_ = 0.67
+
+            def __init__(self):
+                self.scored_features = None
+
+            def predict_proba(self, features):
+                self.scored_features = list(features.columns)
+                return pd.DataFrame([[0.2, 0.8]]).to_numpy()
+
+        model = FakeModel()
+        legacy_model = object()
+        upload_data = {
+            "transaction_id": ["TX-V3"],
+            "account_id": ["ACC-V3"],
+            "amount_idr": [125_000],
+            "value_datetime_utc": ["2026-11-30T10:00:00Z"],
+        }
+        for feature in FEATURES:
+            upload_data[feature] = [0.0 if feature in FEATURES[:20] else "UNKNOWN"]
+        upload = pd.DataFrame(upload_data)
+
+        with patch.object(
+            dataset_service,
+            "get_models",
+            return_value=(model, None, legacy_model, None),
+        ), patch.object(
+            dataset_service,
+            "get_ref_data",
+            side_effect=AssertionError("complete v3 features must not need references"),
+        ), patch.object(
+            dataset_service, "load_scored", return_value=pd.DataFrame()
+        ), patch.object(pd.DataFrame, "to_csv"):
+            scored, stats = dataset_service.score_and_integrate_dataset(
+                upload,
+                dataset_id="v3-in-memory-test",
+                dataset_name="v3 transaction",
+            )
+
+        self.assertEqual(model.scored_features, FEATURES)
+        self.assertEqual(scored.loc[0, "risk_score"], 0.8)
+        self.assertEqual(stats["total_rows"], 1)
 
     def test_persist_scored_upload_initializes_missing_csv(self):
         with tempfile.TemporaryDirectory() as tmp_dir:

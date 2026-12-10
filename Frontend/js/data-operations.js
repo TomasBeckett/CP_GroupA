@@ -4,29 +4,13 @@
  */
 'use strict';
 
-// 46 Feature schema sample for Tab 2 diagnostic inference
-const exampleTransaction = {
-  "hour": 14, "day_of_week": 1, "log_amount_idr": 18.42, "fx_rate_reference": 1.0,
-  "account_age_days": 540, "customer_tenure_days": 720, "customer_kyc_completeness_score": 0.9,
-  "device_age_days": 180, "merchant_age_days": 1200, "merchant_outlet_count": 3,
-  "prior_tx_count_1h": 2, "prior_tx_count_24h": 8, "prior_amount_idr_1h": 5000000,
-  "prior_amount_idr_24h": 25000000, "prior_in_amount_idr_24h": 10000000, "prior_out_amount_idr_24h": 15000000,
-  "minutes_since_previous_tx": 25, "customer_record_available_at_tx": 1, "device_seen_before_tx": 1,
-  "merchant_opened_before_tx": 1, "direction": "OUT", "currency_original": "IDR", "channel": "MOBILE_APP",
-  "transaction_type": "TRANSFER", "counterparty_country": "ID", "source_system_code": "PAYMENT_GATEWAY",
-  "account_type": "virtual account", "account_currency": "IDR", "account_owner_type": "individu",
-  "customer_occupation": "Employee", "customer_income_band": "10-25M", "customer_nationality": "ID",
-  "customer_kyc_status": "VERIFIED", "customer_status": "ACTIVE", "device_type": "MOBILE_PHONE",
-  "device_os_family": "ANDROID", "device_app_version": "4.1.0", "device_is_emulator_flag": "False",
-  "device_is_rooted_flag": "False", "device_specificity_flag": "HIGH_SPECIFICITY", "merchant_mcc": "5411",
-  "merchant_mcc_description": "Grocery Stores, Supermarkets", "merchant_volume_band": "100K-500K",
-  "merchant_ticket_band": "250K-1M", "merchant_operating_hours": "09:00-18:00", "merchant_mcc_flag": "VALID"
-};
-
-// Global state for Unified Data Upload
+// Global state for Unified Data Upload & V3 Metrics
 let stagedFiles = [];
 let detectionResult = null;
 let lastProcessedTransactions = [];
+let cachedAmlMetrics = null;
+let cachedFraudMetrics = null;
+let activeEvalFilter = 'both';
 
 function formatFileSize(bytes) {
   if (!bytes || isNaN(bytes)) return '0 B';
@@ -44,34 +28,268 @@ function formatRupiah(amount) {
 }
 
 // =========================================================================
-// 1. HEALTH & SYSTEM STATUS
+// 1. HEALTH & V3 MODEL METRICS
 // =========================================================================
+function fmtMetric4(val) {
+  const num = Number(val);
+  return Number.isFinite(num) ? num.toFixed(4).replace('.', ',') : '—';
+}
+
+function fmtPct(val, digits = 2) {
+  const num = Number(val);
+  return Number.isFinite(num) ? `${(num * 100).toFixed(digits).replace('.', ',')}%` : '—';
+}
+
+function formatShortPeriod(startStr, endStr) {
+  if (!startStr || !endStr) return '—';
+  const fmt = (raw) => {
+    const dt = new Date(String(raw).replace(' ', 'T') + 'Z');
+    if (Number.isNaN(dt.getTime())) return String(raw).slice(0, 10);
+    return dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  };
+  return `${fmt(startStr)} – ${fmt(endStr)}`;
+}
+
 async function refreshHealth() {
   try {
-    const data = await API.getHealth();
+    const [data, amlRes, fraudRes] = await Promise.all([
+      API.getHealth().catch(() => null),
+      API.getModelMetrics().catch(() => null),
+      API.getFraudMetrics().catch(() => null),
+    ]);
+
+    if (amlRes?.ok && amlRes.metrics) cachedAmlMetrics = amlRes.metrics;
+    if (fraudRes?.ok && fraudRes.metrics) cachedFraudMetrics = fraudRes.metrics;
+
     const dbPill = $('#healthDbPill');
     const modelPill = $('#healthModelPill');
     const modelTag = $('#modelTag');
-    const dbConnected = Boolean(data.database_connected || data.database?.ok);
 
-    if (data.ok) {
+    if (data?.ok) {
+      const dbConnected = Boolean(data.database_connected || data.database?.ok);
+      const amlReady = Boolean(data.models?.aml);
+      const fraudReady = Boolean(data.models?.fraud || data.fraud_model_ready);
+      const bothReady = amlReady && fraudReady;
+
       if (dbPill) {
-        dbPill.innerHTML = `<span class="dot ${dbConnected ? 'green' : 'red'}"></span> MariaDB: ${dbConnected ? 'Connected' : 'Disconnected'}`;
+        dbPill.innerHTML = `<span class="dot ${dbConnected ? 'green' : 'red'}"></span> Supabase: ${dbConnected ? 'Connected' : 'Disconnected'}`;
       }
       if (modelPill) {
-        modelPill.innerHTML = `<span class="dot cyan"></span> Dual Pipeline: Isolation Forest &amp; Random Forest`;
+        modelPill.innerHTML = `<span class="dot ${bothReady ? 'cyan' : 'amber'}"></span> Dual Pipeline: Supervised Random Forest V3 (AML &amp; Fraud)`;
       }
       if (modelTag) {
-        modelTag.className = 'tag green';
-        modelTag.textContent = 'Ready';
+        modelTag.className = bothReady ? 'tag green' : 'tag amber';
+        modelTag.textContent = bothReady ? 'V3 Ready' : 'Partial';
       }
-      $('#treeCount') && ($('#treeCount').textContent = 100);
-      $('#depthCount') && ($('#depthCount').textContent = 150);
-      $('#featureCount') && ($('#featureCount').textContent = 46);
+      if ($('#modelStatusText')) {
+        $('#modelStatusText').textContent = bothReady
+          ? `Aktif: ${data.aml_model_path || 'AML V3'} & ${data.fraud_model_path || 'Fraud V3'}`
+          : 'Salah satu model V3 belum termuat sepenuhnya.';
+      }
+      $('#featureCount') && ($('#featureCount').textContent = data.feature_count || 46);
     }
+
+    const amlTrees = cachedAmlMetrics?.parameters?.n_estimators || 150;
+    const amlThr = cachedAmlMetrics?.decision_threshold ?? 0.674719;
+    const fraudThr = cachedFraudMetrics?.decision_threshold ?? 0.694745;
+
+    $('#amlTreeCount') && ($('#amlTreeCount').textContent = amlTrees);
+    $('#amlThrMeta') && ($('#amlThrMeta').textContent = `Random Forest · Thr ${fmtPct(amlThr)}`);
+    $('#fraudTreeCount') && ($('#fraudTreeCount').textContent = 150);
+    $('#fraudThrMeta') && ($('#fraudThrMeta').textContent = `Random Forest · Thr ${fmtPct(fraudThr)}`);
+
+    const trRows = cachedAmlMetrics?.train_rows || cachedFraudMetrics?.train_rows || 70000;
+    const vaRows = cachedAmlMetrics?.validation_rows || cachedFraudMetrics?.validation_rows || 15000;
+    const teRows = cachedAmlMetrics?.test_rows || cachedFraudMetrics?.test_rows || 15000;
+    $('#splitSummaryCount') && ($('#splitSummaryCount').textContent = `${Math.round(trRows / 1000)}k / ${Math.round(vaRows / 1000)}k / ${Math.round(teRows / 1000)}k`);
+
+    const dsSource = cachedFraudMetrics?.dataset_source || cachedAmlMetrics?.dataset_source;
+    if (dsSource && $('#v3DatasetSource')) $('#v3DatasetSource').textContent = dsSource;
+
+    if (cachedFraudMetrics?.train_period_start) {
+      $('#trainPeriodText') && ($('#trainPeriodText').textContent = formatShortPeriod(cachedFraudMetrics.train_period_start, cachedFraudMetrics.train_period_end));
+      $('#valPeriodText') && ($('#valPeriodText').textContent = formatShortPeriod(cachedFraudMetrics.validation_period_start, cachedFraudMetrics.validation_period_end));
+      $('#testPeriodText') && ($('#testPeriodText').textContent = formatShortPeriod(cachedFraudMetrics.test_period_start, cachedFraudMetrics.test_period_end));
+    }
+
+    renderV3EvaluationCharts(activeEvalFilter);
   } catch (err) {
     console.warn('Health check error:', err);
   }
+}
+
+function buildEvalCardHtml(kind, metrics) {
+  if (!metrics) {
+    return `
+      <div class="eval-card ${kind}">
+        <div class="eval-card-head">
+          <div>
+            <strong>${kind === 'aml' ? 'AML Random Forest V3' : 'Fraud Random Forest V3'}</strong>
+            <small>Metrik JSON belum tersedia.</small>
+          </div>
+          <span class="tag gray">Unavailable</span>
+        </div>
+      </div>`;
+  }
+
+  const isAml = kind === 'aml';
+  const title = isAml ? 'AML Random Forest V3' : 'Fraud Random Forest V3';
+  const targetCol = isAml ? 'scenario_label' : (metrics.target_label_column || 'fraud_label');
+  const trainF1 = Number(isAml ? metrics.train_f1 : metrics.train_f1_suspicious) || 0;
+  const valF1 = Number(metrics.validation_f1_suspicious) || 0;
+  const testF1 = Number(metrics.test_f1_suspicious ?? metrics.f1_suspicious) || 0;
+  const trainAuc = Number(metrics.train_roc_auc) || 0;
+  const testAuc = Number(metrics.test_roc_auc) || 0;
+  const aucGap = Math.abs(trainAuc - testAuc);
+  const prAuc = Number(metrics.test_pr_auc) || 0;
+  const precision = Number(metrics.precision_suspicious) || 0;
+  const recall = Number(metrics.recall_suspicious) || 0;
+  const accuracy = Number(metrics.classification_report?.accuracy) || 0;
+  const thr = Number(metrics.decision_threshold) || 0.5;
+  const cm = Array.isArray(metrics.confusion_matrix) ? metrics.confusion_matrix : [[0, 0], [0, 0]];
+  const tn = Number(cm[0]?.[0]) || 0;
+  const fp = Number(cm[0]?.[1]) || 0;
+  const fn = Number(cm[1]?.[0]) || 0;
+  const tp = Number(cm[1]?.[1]) || 0;
+  const normalTotal = tn + fp || 1;
+  const suspTotal = fn + tp || 1;
+
+  let patternBlock = '';
+  if (!isAml && metrics.pattern_detection_rates && typeof metrics.pattern_detection_rates === 'object') {
+    const priorityOrder = [
+      'FRAUD_COMPROMISED_DEVICE',
+      'P03_RAPID_FUND_MOVEMENT',
+      'SUSPICIOUS_HARD_CASE',
+      'LEGITIMATE_RISK_LIKE_ACTIVITY',
+      'NORMAL',
+    ];
+    const rows = priorityOrder
+      .filter(k => metrics.pattern_detection_rates[k])
+      .map(k => ({ name: k, ...metrics.pattern_detection_rates[k] }));
+    if (rows.length) {
+      patternBlock = `
+        <div class="eval-subblock">
+          <div class="eval-sub-title">
+            <span>Deteksi per Pola Simulasi (Test)</span>
+            <small>Prevalensi Fraud: ${fmtPct(suspTotal / (metrics.test_rows || 15000), 1)}</small>
+          </div>
+          ${rows.map(r => {
+            const ratePct = Math.min(100, Math.max(0, Number(r.detection_rate || 0) * 100));
+            const barColor = ratePct >= 50 ? 'var(--red)' : ratePct >= 10 ? 'var(--amber)' : 'var(--accent-soft)';
+            return `
+              <div class="eval-bar-row">
+                <div class="eval-bar-lbl">
+                  <span>${escapeHtml(r.name)} (${formatNumber(r.detected_suspicious)}/${formatNumber(r.total)})</span>
+                  <strong>${fmtPct(r.detection_rate, 2)}</strong>
+                </div>
+                <div class="meter"><span style="width:${ratePct > 0 ? Math.max(2, ratePct) : 0}%;background:${barColor}"></span></div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    }
+  }
+
+  return `
+    <div class="eval-card ${kind}">
+      <div class="eval-card-head">
+        <div>
+          <strong>${title}</strong>
+          <small>Target: <code>${escapeHtml(targetCol)}</code> · Thr Validation: ${fmtMetric4(thr)}</small>
+        </div>
+        <span class="tag ${isAml ? 'cyan' : 'red'}">${escapeHtml(metrics.artifact_suffix || '_v3')}</span>
+      </div>
+
+      <div class="eval-subblock">
+        <div class="eval-sub-title">
+          <span>Progresi F1 SUSPICIOUS (Train → Val → Test)</span>
+          <small>Target optimasi threshold</small>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>1 · Train (70.000 baris)</span><strong>${fmtMetric4(trainF1)}</strong></div>
+          <div class="meter"><span style="width:${(trainF1 * 100).toFixed(1)}%;background:var(--accent)"></span></div>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>2 · Validation (15.000 baris)</span><strong>${fmtMetric4(valF1)}</strong></div>
+          <div class="meter"><span style="width:${(valF1 * 100).toFixed(1)}%;background:var(--amber)"></span></div>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>3 · Test (15.000 baris)</span><strong>${fmtMetric4(testF1)}</strong></div>
+          <div class="meter"><span style="width:${(testF1 * 100).toFixed(1)}%;background:var(--green)"></span></div>
+        </div>
+      </div>
+
+      <div class="eval-subblock">
+        <div class="eval-sub-title">
+          <span>Generalisasi ROC-AUC (Train vs Test)</span>
+          <span class="tag gray">Gap ${fmtMetric4(aucGap)}</span>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>Train ROC-AUC</span><strong>${fmtMetric4(trainAuc)}</strong></div>
+          <div class="meter"><span style="width:${(trainAuc * 100).toFixed(1)}%;background:var(--accent)"></span></div>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>Test ROC-AUC</span><strong>${fmtMetric4(testAuc)}</strong></div>
+          <div class="meter"><span style="width:${(testAuc * 100).toFixed(1)}%;background:var(--green)"></span></div>
+        </div>
+      </div>
+
+      <div class="eval-subblock">
+        <div class="eval-sub-title"><span>Metrik Test Set (Threshold ${fmtMetric4(thr)})</span></div>
+        <div class="eval-kpi-strip">
+          <div class="eval-kpi-cell"><span>PR-AUC</span><strong>${fmtMetric4(prAuc)}</strong></div>
+          <div class="eval-kpi-cell"><span>Precision</span><strong>${fmtMetric4(precision)}</strong></div>
+          <div class="eval-kpi-cell"><span>Recall</span><strong>${fmtMetric4(recall)}</strong></div>
+          <div class="eval-kpi-cell"><span>Accuracy</span><strong>${fmtMetric4(accuracy)}</strong></div>
+        </div>
+      </div>
+
+      <div class="eval-subblock">
+        <div class="eval-sub-title"><span>Confusion Matrix Test (15.000 baris)</span></div>
+        <div class="cm-grid">
+          <div class="cm-head"></div>
+          <div class="cm-head">Pred NORMAL</div>
+          <div class="cm-head">Pred SUSPICIOUS</div>
+
+          <div class="cm-row-lbl">Akt NORMAL</div>
+          <div class="cm-cell tn"><strong>${formatNumber(tn)}</strong><small>Benar Normal (${((tn / normalTotal) * 100).toFixed(1)}%)</small></div>
+          <div class="cm-cell fp"><strong>${formatNumber(fp)}</strong><small>False Positive (${((fp / normalTotal) * 100).toFixed(1)}%)</small></div>
+
+          <div class="cm-row-lbl">Akt SUSPICIOUS</div>
+          <div class="cm-cell fn"><strong>${formatNumber(fn)}</strong><small>Terlewat / FN (${((fn / suspTotal) * 100).toFixed(1)}%)</small></div>
+          <div class="cm-cell tp"><strong>${formatNumber(tp)}</strong><small>Tertangkap / TP (${((tp / suspTotal) * 100).toFixed(1)}%)</small></div>
+        </div>
+      </div>
+
+      ${patternBlock}
+    </div>`;
+}
+
+function renderV3EvaluationCharts(filterMode = 'both') {
+  const grid = $('#v3EvaluationGrid');
+  if (!grid) return;
+
+  activeEvalFilter = filterMode;
+  grid.classList.toggle('single-col', filterMode !== 'both');
+
+  const cards = [];
+  if (filterMode === 'both' || filterMode === 'aml') {
+    cards.push(buildEvalCardHtml('aml', cachedAmlMetrics));
+  }
+  if (filterMode === 'both' || filterMode === 'fraud') {
+    cards.push(buildEvalCardHtml('fraud', cachedFraudMetrics));
+  }
+  grid.innerHTML = cards.join('');
+}
+
+function setupEvalSwitcher() {
+  const buttons = document.querySelectorAll('.eval-model-switch .eval-pill');
+  buttons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      buttons.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderV3EvaluationCharts(btn.getAttribute('data-eval-model') || 'both');
+    });
+  });
 }
 
 // =========================================================================
@@ -195,6 +413,7 @@ function handleFilesAdded(newFiles) {
         detectedType: 'detecting...',
         isValid: false,
         missingColumns: [],
+        qualityWarnings: [],
         rowCount: 0
       });
     }
@@ -242,8 +461,10 @@ function renderStagedFiles() {
     const typeBadgeClass = (type === 'customer' || type === 'account' || type === 'device' || type === 'merchant' || type === 'transaction')
       ? type : 'unknown';
 
-    const colBadge = item.isValid
-      ? '<span class="badge-valid-col ok">✓ Valid</span>'
+    const colBadge = item.isValid && item.qualityWarnings?.length
+      ? `<span class="badge-valid-col" style="background:rgba(245,158,11,.12);color:var(--amber)" title="${escapeHtml(item.qualityWarnings.join('; '))}">⚠ Karantina baris</span>`
+      : item.isValid
+        ? '<span class="badge-valid-col ok">✓ Valid</span>'
       : (item.missingColumns && item.missingColumns.length > 0)
         ? `<span class="badge-valid-col err" title="Kurang: ${item.missingColumns.join(', ')}">✕ Kolom Kurang</span>`
         : '<span class="badge-valid-col" style="background:var(--bg-secondary);color:var(--text-muted)">Memeriksa...</span>';
@@ -302,6 +523,7 @@ async function triggerDatasetDetection() {
             matched.detectedType = df.detected_type;
             matched.isValid = df.is_valid;
             matched.missingColumns = df.missing_columns || [];
+            matched.qualityWarnings = df.quality_warnings || [];
             matched.rowCount = df.row_count || 0;
           }
         });
@@ -544,7 +766,7 @@ async function executeUnifiedUpload() {
   }
 
   try {
-    updateStage(2, 'Tahap 2: Ingesti ke Database MariaDB...', 35);
+    updateStage(2, 'Tahap 2: Ingesti ke Supabase PostgreSQL...', 35);
     await new Promise(r => setTimeout(r, 400));
 
     updateStage(3, 'Tahap 3 & 4: Mengeksekusi Dual ML Pipelines...', 60);
@@ -590,7 +812,16 @@ async function executeUnifiedUpload() {
   } catch (err) {
     console.error('Unified upload failed:', err);
     const msg = err.error || err.message || 'Gagal memproses Unified Upload.';
-    showValidationMsg('error', msg);
+    const qualitySummary = err.quarantined_rows !== undefined
+      ? ` Baris diterima: ${formatNumber(err.accepted_rows || 0)}; dikarantina: ${formatNumber(err.quarantined_rows)}.`
+      : '';
+    showValidationMsg(
+      err.overall_status === 'QUARANTINED' ? 'warning' : 'error',
+      `${msg}${qualitySummary}`
+    );
+    if (err.quarantine_url || err.batch_id) {
+      appendQuarantineDownloadButton(err.batch_id);
+    }
     toast(msg, 'err');
   } finally {
     submitBtn.disabled = false;
@@ -613,7 +844,29 @@ function displayUnifiedResults(data) {
   $('#resBatchId') && ($('#resBatchId').textContent = data.batch_id || '—');
   $('#resBatchType') && ($('#resBatchType').textContent = (data.upload_type || 'DUAL').toUpperCase());
   $('#resTotalTx') && ($('#resTotalTx').textContent = formatNumber(data.total_transactions || data.total_rows || 0));
-  $('#resOverallStatus') && ($('#resOverallStatus').textContent = (data.overall_status || 'COMPLETED').toUpperCase());
+  const overallStatus = (data.overall_status || 'COMPLETED').toUpperCase();
+  const overallStatusElement = $('#resOverallStatus');
+  if (overallStatusElement) {
+    overallStatusElement.textContent = overallStatus;
+    overallStatusElement.className = overallStatus === 'COMPLETED'
+      ? 'status closed'
+      : 'status in-progress';
+  }
+  const qualityPanel = $('#qualityResultPanel');
+  if (qualityPanel) {
+    const quarantinedCount = Number(data.quarantined_rows || 0);
+    qualityPanel.style.display = data.accepted_rows !== undefined || quarantinedCount > 0 ? 'block' : 'none';
+    $('#resAcceptedRows') && ($('#resAcceptedRows').textContent = formatNumber(data.accepted_rows || 0));
+    $('#resQuarantinedRows') && ($('#resQuarantinedRows').textContent = formatNumber(quarantinedCount));
+    $('#resReceivedRows') && ($('#resReceivedRows').textContent = formatNumber(
+      Number(data.accepted_rows || 0) + quarantinedCount
+    ));
+    const downloadButton = $('#downloadQuarantineBtn');
+    if (downloadButton) {
+      downloadButton.style.display = quarantinedCount > 0 ? 'inline-flex' : 'none';
+      downloadButton.onclick = () => downloadQuarantineForBatch(data.batch_id);
+    }
+  }
 
   // Fraud Result Card
   const cardFraud = $('#cardFraudPipeline');
@@ -627,6 +880,28 @@ function displayUnifiedResults(data) {
     $('#resFraudStatus') && ($('#resFraudStatus').textContent = 'NOT APPLICABLE');
     $('#resFraudDetected') && ($('#resFraudDetected').textContent = '—');
     $('#resFraudAlerts') && ($('#resFraudAlerts').textContent = '—');
+  }
+
+  function appendQuarantineDownloadButton(batchId) {
+    if (!batchId) return;
+    const box = $('#unifiedValidationMsg');
+    if (!box || box.querySelector('[data-quarantine-download]')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn secondary small';
+    button.dataset.quarantineDownload = 'true';
+    button.textContent = 'Unduh Baris Karantina';
+    button.addEventListener('click', () => downloadQuarantineForBatch(batchId));
+    box.appendChild(button);
+  }
+
+  async function downloadQuarantineForBatch(batchId) {
+    try {
+      await API.downloadQuarantine(batchId);
+      toast('File karantina berhasil diunduh.', 'ok');
+    } catch (error) {
+      toast(error.error || 'Gagal mengunduh file karantina.', 'err');
+    }
   }
 
   // AML Result Card
@@ -742,90 +1017,15 @@ async function loadUnifiedHistory() {
 }
 
 // =========================================================================
-// 10. SINGLE-TRANSACTION DIAGNOSTIC INFERENCE (JSON)
-// =========================================================================
-function setupInference() {
-  const jsonArea = $('#transactionJson');
-  const loadExampleBtn = $('#loadExample');
-  const predictBtn = $('#predictButton');
-
-  if (jsonArea && loadExampleBtn) {
-    jsonArea.value = JSON.stringify(exampleTransaction, null, 2);
-    loadExampleBtn.addEventListener('click', () => {
-      jsonArea.value = JSON.stringify(exampleTransaction, null, 2);
-      toast('Contoh 46 fitur transaksi dimuat!', 'info');
-    });
-  }
-
-  if (predictBtn && jsonArea) {
-    predictBtn.addEventListener('click', async () => {
-      let payload;
-      try {
-        payload = JSON.parse(jsonArea.value);
-      } catch (e) {
-        toast('JSON tidak valid. Periksa tanda koma dan kurung kurawal.', 'err');
-        return;
-      }
-
-      const threshold = Number($('#threshold')?.value || 50) / 100;
-      const errBox = $('#predictionError');
-      const label = $('#predictionLabel');
-      const riskNum = $('#riskNumber');
-      const riskMeter = $('#riskMeter');
-      const msg = $('#predictionMessage');
-      const provEl = $('#providedCount');
-      const missEl = $('#missingCount');
-      const thrEl = $('#thresholdUsed');
-
-      if (errBox) errBox.style.display = 'none';
-
-      try {
-        predictBtn.disabled = true;
-        const res = await API.predict(payload, threshold);
-
-        const score = Number(res.risk_score || res.predicted_risk || 0);
-        const scorePct = (score * 100).toFixed(1);
-        const isSusp = res.prediction === 'SUSPICIOUS' || res.potential_fraud_class === 'POTENTIAL_FRAUD' || score >= threshold;
-
-        if (label) {
-          label.textContent = isSusp ? 'FLAGGED: SUSPICIOUS' : 'NORMAL / LOW RISK';
-          label.className = `result-label ${isSusp ? 'suspicious' : 'normal'}`;
-        }
-        if (riskNum) riskNum.textContent = `${scorePct}%`;
-        if (riskMeter) {
-          riskMeter.style.width = `${scorePct}%`;
-          riskMeter.style.background = isSusp ? 'var(--red)' : 'var(--green)';
-        }
-        if (msg) msg.textContent = isSusp ? 'Transaksi berisiko tinggi. Memenuhi ambang batas deteksi fraud.' : 'Transaksi dalam batas normal aktivitas.';
-        if (provEl) provEl.textContent = res.features_provided || 46;
-        if (missEl) missEl.textContent = res.features_missing || 0;
-        if (thrEl) thrEl.textContent = `${(threshold * 100).toFixed(0)}%`;
-
-        toast('Prediksi model selesai dijalankan!', 'ok');
-      } catch (err) {
-        const errMsg = err.error || 'Gagal menjalankan prediksi.';
-        if (errBox) {
-          errBox.style.display = 'block';
-          errBox.textContent = `❌ ${errMsg}`;
-        }
-        toast(errMsg, 'err');
-      } finally {
-        predictBtn.disabled = false;
-      }
-    });
-  }
-}
-
-// =========================================================================
-// 11. INIT ON DOM READY
+// 10. INIT ON DOM READY
 // =========================================================================
 document.addEventListener('DOMContentLoaded', () => {
   refreshHealth();
   setupTabs();
+  setupEvalSwitcher();
   loadExistingAmlDatasets();
   setupUnifiedUpload();
   loadUnifiedHistory();
-  setupInference();
   $('#refreshHealthTop')?.addEventListener('click', refreshHealth);
 });
 

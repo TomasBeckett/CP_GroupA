@@ -22,6 +22,13 @@ function canAccessCases() {
   return role !== 'analyst';
 }
 
+function canCreateCases() {
+  const role = window.FCIP_GLOBAL && typeof window.FCIP_GLOBAL.getCurrentRoleKey === 'function'
+    ? window.FCIP_GLOBAL.getCurrentRoleKey()
+    : String(document.documentElement.getAttribute('data-fcip-role') || 'analyst').trim().toLowerCase();
+  return role === 'admin' || role === 'analyst' || role === 'investigator' || role === 'supervisor';
+}
+
 function getSelectedDatasetContext() {
   const datasetSelect = $('#alertDatasetSelector');
   const urlParams = new URLSearchParams(window.location.search);
@@ -137,9 +144,9 @@ async function loadAlertsFromApi() {
     if (activeTypeFilter && activeTypeFilter !== 'ALL') {
       params.type = activeTypeFilter;
     }
-    if (priorityVal && priorityVal.toUpperCase() !== 'ALL') {
-      params.priority = priorityVal.toUpperCase();
-    }
+    params.priority = (priorityVal && priorityVal.toUpperCase() !== 'ALL')
+      ? priorityVal.toUpperCase()
+      : 'ALL';
     if (searchVal) {
       params.search = searchVal;
     }
@@ -405,7 +412,7 @@ function initAlertQueue() {
       if (activeUploadId && activeUploadId !== 'ALL') params.set('upload_id', activeUploadId);
       if (datasetType) params.set('dataset_type', datasetType);
       if (activeTypeFilter && activeTypeFilter !== 'ALL') params.set('type', activeTypeFilter);
-      if (priorityVal && priorityVal.toUpperCase() !== 'ALL') params.set('priority', priorityVal.toUpperCase());
+      params.set('priority', (priorityVal && priorityVal.toUpperCase() !== 'ALL') ? priorityVal.toUpperCase() : 'ALL');
       if (searchVal) params.set('search', searchVal);
       if (statusVal && statusVal !== 'ALL') params.set('status', statusVal);
       if (assigneeVal && assigneeVal !== 'ALL' && assigneeVal.toLowerCase() !== 'anyone') params.set('analyst', assigneeVal);
@@ -523,19 +530,38 @@ function switchInvestigationTab(tabName) {
 }
 
 function renderCaseActionHeader(activeCase) {
+  const topActions = $('.inv-top-actions');
   const badgeEl = $('#invExistingCaseBadge');
   const createBtn = $('#createCaseFromInvestigationBtn');
   const tabCreateBtn = $('#invCreateCaseTabBtn');
   const goToCasesLink = $('#invGoToCasesLink');
   const actionHeaderCol = $('#invCaseHistoryActionCol');
+  const caseTabBtn = $('#invDetailTabs [data-inv-tab="case"]');
+  const caseTabPane = $('.inv-tab-pane[data-inv-pane="case"]');
   const allowCases = canAccessCases();
+  const allowCreate = canCreateCases();
 
+  if (topActions) {
+    topActions.style.display = (allowCases || allowCreate) ? '' : 'none';
+  }
+  if (caseTabBtn) {
+    caseTabBtn.style.display = allowCases ? '' : 'none';
+  }
+  if (!allowCases) {
+    if (caseTabPane) caseTabPane.style.display = 'none';
+    if (caseTabBtn && caseTabBtn.classList.contains('active')) {
+      switchInvestigationTab('overview');
+    }
+  }
   if (goToCasesLink) {
     goToCasesLink.style.display = allowCases ? '' : 'none';
   }
   if (actionHeaderCol) {
     actionHeaderCol.style.display = allowCases ? '' : 'none';
   }
+
+  if (createBtn) createBtn.style.display = allowCreate ? '' : 'none';
+  if (tabCreateBtn) tabCreateBtn.style.display = (allowCases && allowCreate) ? '' : 'none';
 
   if (activeCase && activeCase.case_id) {
     if (badgeEl) {
@@ -1177,7 +1203,9 @@ async function createCaseForCurrentAccount() {
   const { accountId, uploadBatchId, data } = activeInvestigationState;
 
   if (data && data.active_case && data.active_case.case_id) {
-    switchInvestigationTab('case');
+    if (canAccessCases()) {
+      switchInvestigationTab('case');
+    }
     if (typeof toast === 'function') {
       toast(`Akun ${accountId} sudah memiliki Case aktif: ${data.active_case.case_id}`, 'info');
     }
@@ -1211,7 +1239,9 @@ async function createCaseForCurrentAccount() {
       const existing = { case_id: result.case_id, status: result.status || 'OPEN' };
       activeInvestigationState.data.active_case = existing;
       renderCaseActionHeader(existing);
-      switchInvestigationTab('case');
+      if (canAccessCases()) {
+        switchInvestigationTab('case');
+      }
       if (typeof toast === 'function') toast(result.error || `Case aktif sudah ada: ${result.case_id}`, 'info');
       return;
     }

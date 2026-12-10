@@ -176,6 +176,7 @@ function applyCaseModalPermissions(preserveSelectedAssignee = false) {
   const isOwnedByOther = Boolean(isAssigned && (!sessionActor || existingAssignee.toLowerCase() !== sessionActor.toLowerCase()));
   const isEscalatedLocked = isEscalated && !isPrivileged;
   const isReadOnly = isAuditor || isEscalatedLocked || (!isEscalated && isOwnedByOther && !isClosed && !activeModalCaseState.forceTakeover);
+  const canReassignDropdown = isPrivileged && !isReadOnly && (isEscalated || Boolean(activeModalCaseState.forceTakeover));
 
   ['#editCaseStatus', '#editCasePriority', '#editCaseDisposition', '#editCaseNotes'].forEach(sel => {
     const el = $(sel);
@@ -187,7 +188,7 @@ function applyCaseModalPermissions(preserveSelectedAssignee = false) {
     const currentSelected = assigneeEl.value;
     populateInvestigatorDropdowns(existingAssignee || 'Unassigned');
 
-    if (isPrivileged && !isReadOnly) {
+    if (canReassignDropdown) {
       assigneeEl.disabled = false;
       assigneeEl.style.opacity = '1';
       assigneeEl.style.cursor = 'pointer';
@@ -225,23 +226,23 @@ function applyCaseModalPermissions(preserveSelectedAssignee = false) {
     if (isAuditor) {
       assigneeHint.textContent = 'Mode Read-Only: Auditor hanya dapat melihat detail kasus.';
     } else if (isEscalatedLocked) {
-      assigneeHint.textContent = 'Kasus berstatus ESCALATED: Hanya Admin atau Supervisor yang dapat mengubah atau menugaskan ulang kasus ini.';
-    } else if (isPrivileged && !isReadOnly) {
-      assigneeHint.textContent = 'Admin / Supervisor dapat memilih penyelidik baru dari database atau pilih Unassigned agar penyidik yang bersedia dapat mengambil kasus.';
+      assigneeHint.textContent = 'Kasus berstatus ESCALATED: Hanya Admin atau Supervisor yang dapat mengambil alih atau menugaskan ulang kasus ini.';
+    } else if (canReassignDropdown) {
+      assigneeHint.textContent = 'Admin / Supervisor dapat memilih Investigator yang tersedia dari database atau pilih Unassigned pada dropdown.';
     } else if (isReadOnly && isOwnedByOther) {
       assigneeHint.textContent = `Terkunci ke penyidik aktif (${existingAssignee}) — Mode Read-Only.`;
     } else if (sessionActor) {
-      const prevOwner = (isOwnedByOther && isClosed) ? ` (Penyidik sebelumnya: ${existingAssignee})` : (activeModalCaseState.forceTakeover && isOwnedByOther ? ` (Mengambil alih dari: ${existingAssignee})` : '');
-      assigneeHint.textContent = `Terkunci ke sesi aktif (${sessionActor})${prevOwner}. Semua perubahan & alert terkait otomatis di-assign ke Anda.`;
+      const prevOwner = (isOwnedByOther && isClosed) ? ` (Penyidik sebelumnya: ${existingAssignee})` : '';
+      assigneeHint.textContent = `Otomatis ditugaskan ke sesi aktif (${sessionActor})${prevOwner}. Jika tidak mampu menangani, ubah status ke ESCALATED agar dapat diambil alih Supervisor/Admin.`;
     } else {
-      assigneeHint.textContent = 'Penyelidik dikunci ke sesi login aktif saat menyimpan perubahan.';
+      assigneeHint.textContent = 'Penyelidik otomatis ditugaskan ke sesi login aktif saat menyimpan perubahan.';
     }
   }
 
   if (isAuditor) {
     showCaseConflictAlert('Mode Read-Only: Akun Auditor tidak diperbolehkan mengubah atau melepas kasus.', 'warning');
   } else if (isEscalatedLocked) {
-    showCaseConflictAlert('Mode Read-Only: Kasus ini berstatus ESCALATED. Khusus Admin dan Supervisor yang dapat mengubah status atau menugaskan ulang penyelidik.', 'warning');
+    showCaseConflictAlert('Mode Read-Only: Kasus ini berstatus ESCALATED. Khusus Admin dan Supervisor yang dapat mengambil alih atau menugaskan ulang penyelidik.', 'warning');
   } else if (isReadOnly && isOwnedByOther) {
     const msg = isPrivileged
       ? `Mode Read-Only: Kasus ini sedang ditugaskan ke '${existingAssignee}'. Form dikunci untuk mencegah tabrakan. Klik 'Ambil Alih Penugasan' untuk mengedit atau menugaskan ulang, atau 'Lepas Kasus ke Antrean' di bawah.`
@@ -397,6 +398,10 @@ window.openCaseModal = async function(caseId) {
   const c = dbCases.find(x => x.case_id === caseId);
   if (!c) return;
 
+  if (!dbInvestigators.length) {
+    await loadInvestigatorsFromApi();
+  }
+
   const backdrop = $('#caseEditBackdrop');
   if (!backdrop) return;
 
@@ -547,6 +552,7 @@ async function handleReleaseCase() {
       toast(`Kasus ${caseId} berhasil dilepas ke antrean (Unassigned)${syncMsg}.`, 'ok');
       closeCaseModal();
       await loadCasesFromApi();
+      window.FCIP_GLOBAL?.syncWorkspaceBadges?.();
     } else {
       showCaseConflictAlert(data.error || 'Gagal melepas kasus.');
       toast(data.error || 'Gagal melepas kasus.', 'err');
@@ -595,17 +601,19 @@ async function handleCaseFormSubmit(e) {
   }
 
   showCaseConflictAlert('');
+  const isEscalatedCase = activeModalCaseState?.caseStatus === 'ESCALATED';
+  const canReassignDropdown = isPrivileged && (isEscalatedCase || Boolean(activeModalCaseState?.forceTakeover));
   const selectedAssignee = ($('#editCaseAssignee')?.value || 'Unassigned').trim() || 'Unassigned';
   const payload = {
     status: statusVal,
     priority: $('#editCasePriority')?.value,
     disposition: dispVal,
     notes: $('#editCaseNotes')?.value,
-    assign_to_current_user: !isPrivileged,
+    assign_to_current_user: !canReassignDropdown,
     expected_updated_at: activeModalCaseState?.expectedUpdatedAt || '',
     force_takeover: Boolean(activeModalCaseState?.forceTakeover)
   };
-  if (isPrivileged) {
+  if (canReassignDropdown) {
     payload.assignee = selectedAssignee;
   }
 
@@ -636,7 +644,7 @@ async function handleCaseFormSubmit(e) {
       return;
     }
     if (res.ok && data && data.ok) {
-      const assignedTo = data.assignee || (isPrivileged ? selectedAssignee : sessionActor);
+      const assignedTo = data.assignee || (canReassignDropdown ? selectedAssignee : sessionActor);
       const syncedAlerts = Number(data.linked_alerts_updated || 0);
       const syncMsg = syncedAlerts > 0 ? ` & ${syncedAlerts} alert terkait` : '';
       const msg = String(assignedTo).toLowerCase() === 'unassigned'
@@ -645,6 +653,7 @@ async function handleCaseFormSubmit(e) {
       toast(msg, 'ok');
       closeCaseModal();
       await loadCasesFromApi();
+      window.FCIP_GLOBAL?.syncWorkspaceBadges?.();
     } else {
       showCaseConflictAlert(data.error || 'Gagal memperbarui status kasus.');
       toast(data.error || 'Gagal memperbarui status kasus.', 'err');

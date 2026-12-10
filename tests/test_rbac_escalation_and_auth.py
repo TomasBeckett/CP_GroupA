@@ -165,13 +165,21 @@ class TestRbacEscalationAndAuth:
 
     def test_rendered_pages_and_assets_logo(self):
         home = self.client.get("/")
+        alerts = self.client.get("/alerts")
         gov = self.client.get("/governance")
         logo = self.client.get("/Assets/Logo%20V-TEKI%20HD.png")
 
         home_html = home.get_data(as_text=True)
+        alerts_html = alerts.get_data(as_text=True)
         gov_html = gov.get_data(as_text=True)
 
         assert home.status_code == 200
+        assert alerts.status_code == 200
+        assert 'class="inv-top-actions" data-roles="admin,analyst,investigator,supervisor,auditor"' in alerts_html
+        assert 'id="invExistingCaseBadge" style="display:none"' in alerts_html
+        assert 'id="createCaseFromInvestigationBtn" data-roles="admin,analyst,investigator,supervisor"' in alerts_html
+        assert 'id="invGoToCasesLink" data-roles="admin,investigator,supervisor,auditor"' in alerts_html
+        assert 'data-inv-tab="case" data-roles="admin,investigator,supervisor,auditor"' in alerts_html
         assert "AML Analyst" not in home_html
         assert "AML Investigator" not in home_html
         assert "AML Supervisor" not in home_html
@@ -181,8 +189,73 @@ class TestRbacEscalationAndAuth:
         assert '/Assets/Logo%20V-TEKI%20HD.png' in home_html
 
         assert gov.status_code == 200
+        assert 'id="addUserBtn" data-roles="admin"' in gov_html
+        assert 'id="addUserForm"' in gov_html
         assert "Set Rules" not in gov_html
         assert "Manage Rules" not in gov_html
 
         assert logo.status_code == 200
         logo.close()
+
+    def test_admin_can_create_user_and_non_admin_is_rejected(self):
+        queries = []
+
+        @contextmanager
+        def cursor(commit=False):
+            _ = commit
+
+            class FakeCursor:
+                _row = None
+
+                def execute(self, query, params=None):
+                    queries.append((query, params))
+                    val = str((params or [""])[0]).strip().lower()
+                    if "LOWER(TRIM(email))" in query and val == "existing@fcip.id":
+                        self._row = {"user_id": "USR-EXIST"}
+                    else:
+                        self._row = None
+
+                def fetchone(self):
+                    return self._row
+
+            yield FakeCursor()
+
+        admin_user = {"name": "Administrator FCIP", "sub": "USR-ADM-001", "role": "admin"}
+        auditor_user = {"name": "Auditor User", "sub": "USR-AUD-001", "role": "auditor"}
+
+        with patch("backend.routes.auth_routes.MYSQL_AVAILABLE", True), \
+                patch("backend.routes.auth_routes.get_db_cursor", side_effect=cursor), \
+                patch("backend.services.auth_service.get_current_user", return_value=auditor_user):
+            forbidden = self.client.post(
+                "/api/admin/users",
+                json={"full_name": "Blocked User", "email": "blocked@fcip.id", "password": "Password123!", "role": "analyst"},
+                headers={"Authorization": "Bearer test-token"},
+            )
+
+        assert forbidden.status_code == 403
+
+        with patch("backend.routes.auth_routes.MYSQL_AVAILABLE", True), \
+                patch("backend.routes.auth_routes.get_db_cursor", side_effect=cursor), \
+                patch("backend.services.auth_service.get_current_user", return_value=admin_user), \
+                patch("backend.routes.auth_routes.get_current_user", return_value=admin_user):
+            dup = self.client.post(
+                "/api/admin/users",
+                json={"full_name": "Dup User", "email": "existing@fcip.id", "password": "Password123!", "role": "analyst"},
+                headers={"Authorization": "Bearer test-token"},
+            )
+            created = self.client.post(
+                "/api/admin/users",
+                json={"full_name": "Operator Baru", "email": "operator@fcip.id", "password": "Password123!", "role": "investigator", "status": "Active"},
+                headers={"Authorization": "Bearer test-token"},
+            )
+
+        assert dup.status_code == 400
+        assert dup.get_json()["email_exists"] is True
+        assert created.status_code == 201
+        payload = created.get_json()
+        assert payload["ok"] is True
+        assert payload["user"]["email"] == "operator@fcip.id"
+        assert payload["user"]["role"] == "investigator"
+        assert payload["user"]["status"] == "Active"
+        assert any("INSERT INTO users" in q for q, _ in queries)
+        assert any("INSERT INTO audit_logs" in q for q, _ in queries)

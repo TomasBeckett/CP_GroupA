@@ -126,9 +126,9 @@
           <small class="muted" id="invContextSubtitle">Investigasi menyeluruh terintegrasi MariaDB</small>
         </div>
       </div>
-      <div class="inv-top-actions">
+      <div class="inv-top-actions" data-roles="admin,analyst,investigator,supervisor,auditor">
         <span id="invExistingCaseBadge" style="display:none"></span>
-        <button type="button" class="btn" id="createCaseFromInvestigationBtn">+ Create Case</button>
+        <button type="button" class="btn" id="createCaseFromInvestigationBtn" data-roles="admin,analyst,investigator,supervisor">+ Create Case</button>
       </div>
     </div>
 
@@ -195,7 +195,7 @@
         <button type="button" class="tab" data-inv-tab="transactions">Transactions</button>
         <button type="button" class="tab" data-inv-tab="subject">Subject Profile</button>
         <button type="button" class="tab" data-inv-tab="rule">Detection Logic</button>
-        <button type="button" class="tab" data-inv-tab="case">Case History</button>
+        <button type="button" class="tab" data-inv-tab="case" data-roles="admin,investigator,supervisor,auditor">Case History</button>
       </div>
 
       <!-- TAB 1: OVERVIEW -->
@@ -357,11 +357,11 @@
       </div>
 
       <!-- TAB 6: CASE HISTORY -->
-      <div class="inv-tab-pane" data-inv-pane="case" style="display:none">
+      <div class="inv-tab-pane" data-inv-pane="case" data-roles="admin,investigator,supervisor,auditor" style="display:none">
         <section class="panel">
           <div class="panel-head">
             <h2>Case History &amp; Eskalasi Akun</h2>
-            <button type="button" class="btn small" id="invCreateCaseTabBtn">+ Create Case</button>
+            <button type="button" class="btn small" id="invCreateCaseTabBtn" data-roles="admin,investigator,supervisor">+ Create Case</button>
           </div>
           <div class="table-wrap">
             <table>

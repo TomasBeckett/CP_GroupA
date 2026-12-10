@@ -1,0 +1,6 @@
+High risk dibuat jadi presemtase di dasboard
+2. Data di alert dibuat pagination dengan urutan kecurigaan paling tinggi ke paling rendah
+3. Jika belum ada data yang terupload dashboard akan memunculkan tombol untuk diarahakan ke fitur up csv pola tersebut adalah  
+Empty State Patter = Menampilkan kondisi ketika belum ada data, sekaligus memberi petunjuk tindakan selanjutnya.
+Call-to-Action (CTA) = Tombol seperti Upload Dataset yang mengarahkan pengguna melakukan tindakan utama.
+3. Ketika user mengirimkan file, dashboard akan terupdate menjadi data yang diupload dan menghapus data contoh. Model akan memeriksa data yang diupload dan mengupdate seluruh halaman

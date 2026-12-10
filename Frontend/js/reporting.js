@@ -133,21 +133,35 @@ function renderAllReports(data) {
   $('#invReportSlaRate') && ($('#invReportSlaRate').textContent = inv.sla_compliance_rate || '94.8%');
 }
 
-function handleExportCsv() {
+async function handleExportCsv() {
   const type = $('#reportTypeFilter')?.value || 'all';
   const risk = $('#reportRiskFilter')?.value || 'all';
   const url = `/api/reporting/export?type=${encodeURIComponent(type)}&risk=${encodeURIComponent(risk)}`;
-  
+
   if (typeof toast === 'function') {
     toast(`Menyiapkan pengunduhan CSV laporan ${type.toUpperCase()}...`, 'ok');
   }
 
-  const a = document.createElement('a');
-  a.href = url;
-  a.setAttribute('download', '');
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  try {
+    const res = await API.fetch(url);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = `fcip_${type}_${risk}_report.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  } catch (err) {
+    if (typeof toast === 'function') {
+      toast(err.message || 'Gagal mengunduh CSV laporan.', 'err');
+    }
+  }
 }
 
 document.addEventListener('DOMContentLoaded', () => {

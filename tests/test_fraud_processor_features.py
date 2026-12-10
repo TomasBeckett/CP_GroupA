@@ -22,11 +22,13 @@ from backend.fraud.processor import (
     execute_fraud_pipeline,
     validate_single_frame,
 )
+from backend.utils.db import bulk_upsert
 
 
 class _FakeCursor:
     def __init__(self):
         self.query = ""
+        self.queries = []
 
     def __enter__(self):
         return self
@@ -38,6 +40,7 @@ class _FakeCursor:
     def execute(self, query, _params=None):
         _ = _params
         self.query = query.lower()
+        self.queries.append((query, _params))
 
     def executemany(self, _query, _rows):
         _ = (_query, _rows)
@@ -181,6 +184,51 @@ class FraudProcessorFeatureTests(unittest.TestCase):
         self.assertEqual(probabilities.shape, (1, 2))
         self.assertTrue(np.isfinite(probabilities).all())
         self.assertAlmostEqual(float(probabilities.sum()), 1.0)
+
+    def test_bulk_upsert_deduplicates_keys_and_chunks_multi_row_inserts(self):
+        cur = _FakeCursor()
+        rows = [
+            ("ID-1", "first"),
+            ("ID-2", "second"),
+            ("ID-1", "updated"),
+            ("ID-3", "third"),
+        ]
+        bulk_upsert(cur, "INSERT INTO demo (id, val)", 2, rows, "ON CONFLICT (id) DO NOTHING", chunk_size=2)
+
+        self.assertEqual(len(cur.queries), 2)
+        self.assertEqual(cur.queries[0][1], ["ID-1", "updated", "ID-2", "second"])
+        self.assertEqual(cur.queries[1][1], ["ID-3", "third"])
+
+    def test_uploaded_account_and_customer_frames_skip_redundant_db_selects(self):
+        conn = _FakeConnection()
+        tx_frame = pd.DataFrame({
+            "TRANSACTION_ID": ["TX-99"],
+            "ACCOUNT_ID": ["ACC-99"],
+            "CREATED_AT": ["2026-11-30T12:00:00Z"],
+            "AMOUNT": [125000],
+        })
+        acc_frame = pd.DataFrame({
+            "account_id": ["ACC-99"],
+            "customer_id": ["CUST-99"],
+        })
+        cust_frame = pd.DataFrame({
+            "customer_id": ["CUST-99"],
+            "full_name": ["Budi"],
+        })
+
+        with patch("backend.fraud.processor.get_raw_connection", return_value=conn):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                result = execute_fraud_pipeline({
+                    "transaction": tx_frame,
+                    "account": acc_frame,
+                    "customer": cust_frame,
+                })
+
+        self.assertTrue(result["ok"], result.get("error"))
+        executed_sql = "\n".join(q.lower() for q, _ in conn._cursor.queries)
+        self.assertNotIn("select account_id, customer_id", executed_sql)
+        self.assertNotIn("select customer_id, occupation", executed_sql)
 
 
 if __name__ == "__main__":

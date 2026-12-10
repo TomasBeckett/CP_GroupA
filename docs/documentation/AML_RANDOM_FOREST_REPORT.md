@@ -1,43 +1,40 @@
-# Laporan Evaluasi Model AML (Random Forest)
+# Laporan Evaluasi Model AML (Random Forest, V1 Baseline)
 
 ## 1. Ringkasan Eksekutif
-Model AML (*Anti-Money Laundering*) telah dilatih ulang menggunakan algoritma **Supervised Random Forest Classifier** dengan regularisasi parameter untuk mencegah *overfitting* dan menekan tingkat *False Positive* pada transaksi nasabah normal. Model dievaluasi menggunakan pemisahan kronologis (*chronological split*) untuk menjamin tidak adanya kebocoran data (*data leakage*).
+Model AML (*Anti-Money Laundering*) menggunakan **Supervised Random Forest Classifier**. Data dibagi secara kronologis; threshold dipilih pada validation set dan hasil final dilaporkan pada test set yang tidak digunakan saat pemilihan threshold.
+
+**Sumber dataset:** `FCIP_Transaction_SYNTHETIC_100000.csv`
+
+**Catatan:** Dataset sintetis; metrik test hanya mengukur konsistensi terhadap pola yang dibangun dan bukan bukti performa pada transaksi dunia nyata.
 
 ## 2. Spesifikasi Model & Hyperparameter
 - **Algoritma:** `sklearn.ensemble.RandomForestClassifier`
 - **Fitur Input:** 46 Fitur Relasional (20 Fitur Numerik & 26 Fitur Kategorikal)
 - **Estimators:** 150 trees
-- **Max Depth:** 10 (Dibatasi dari 16 untuk mencegah *overfitting*)
-- **Min Samples Leaf:** 4 (Menjamin stabilitas setiap simpul daun)
+- **Max Depth:** 10
+- **Min Samples Leaf:** 4
 - **Min Samples Split:** 10
 - **Class Weight:** `balanced`
-- **Pemisahan Data:** 80% Transaksi Awal (*Train*) / 20% Transaksi Akhir (*Test*)
+- **Pemisahan Data:** 70% *Train* / 15% *Validation* / 15% *Test*
+- **Threshold keputusan:** 0.6443 (dipilih dari validation untuk memaksimalkan F1 SUSPICIOUS)
 
-## 3. Verifikasi Overfitting (Train vs Test Gap)
-Tingkat generalisasi model diverifikasi dengan membandingkan metrik data latih (*in-sample*) dan data uji (*out-of-sample*):
-
+## 3. Evaluasi Validation dan Generalisasi
 | Metrik Evaluasi | Data Latih (Train) | Data Uji (Test) | Selisih (Gap) | Status Generalisasi |
 |---|---:|---:|---:|:---:|
-| **ROC-AUC** | **0.8976** | **0.8458** | **0.0518** | **Sangat Baik ($< 0.05$)** |
-| **F1-Score (SUSPICIOUS)** | **0.4887** | **0.4632** | **0.0255** | **Sangat Baik** |
+| **ROC-AUC** | **0.9986** | **0.9972** | **0.0014** | - |
+| **F1-Score (SUSPICIOUS)** | **0.9486** | **0.9371** | **0.0115** | - |
+
+F1 SUSPICIOUS pada validation set: **0.9526**.
 
 ## 4. Evaluasi Kinerja per Kelas (Held-out Test)
-Performa pada 20% transaksi held-out:
-
 | Kelas Transaksi | Precision | Recall | F1-Score | Support (Baris Uji) |
 |---|---:|---:|---:|---:|
-| **NORMAL** | **0.9617** | **0.8372** | **0.8952** | 17,056 |
-| **SUSPICIOUS** | **0.3419** | **0.7176** | **0.4632** | 2,011 |
-| **Akurasi Global** | - | - | **0.8246** | 19,067 |
+| **NORMAL** | **0.9965** | **0.9879** | **0.9922** | 13,405 |
+| **SUSPICIOUS** | **0.9053** | **0.9712** | **0.9371** | 1,595 |
+| **Akurasi Global** | - | - | **0.9861** | 15,000 |
 
 ## 5. Confusion Matrix (Held-out Test)
-Urutan baris: Aktual [NORMAL, SUSPICIOUS] | Kolom: Prediksi [NORMAL, SUSPICIOUS]
-
 | Aktual / Prediksi | Prediksi NORMAL | Prediksi SUSPICIOUS |
 |---|---:|---:|
-| **Aktual NORMAL** | 14,279 | 2,777 |
-| **Aktual SUSPICIOUS** | 568 | 1,443 |
-
-## 6. Perbandingan dengan Model Lama
-- **False Positive Rate pada Transaksi Normal:** Berhasil ditekan secara drastis (Precision NORMAL meningkat tajam dari **56.35%** pada model lama menjadi **96.17%** pada model baru).
-- **Overfitting Prevention:** Gap antara train dan test terkontrol di bawah 5.18%, membuktikan model memiliki daya generalisasi yang kokoh pada transaksi baru.
+| **Aktual NORMAL** | 13,243 | 162 |
+| **Aktual SUSPICIOUS** | 46 | 1,549 |

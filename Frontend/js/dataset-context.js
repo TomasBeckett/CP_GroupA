@@ -117,8 +117,20 @@ const FCIP_DATASET = (function() {
     }
   }
 
+  function canCloseDataset() {
+    let role = '';
+    if (window.FCIP_GLOBAL && typeof window.FCIP_GLOBAL.getCurrentRoleKey === 'function') {
+      role = String(window.FCIP_GLOBAL.getCurrentRoleKey() || '').trim().toLowerCase();
+    } else {
+      role = String(document.documentElement.getAttribute('data-fcip-role') || '').trim().toLowerCase();
+    }
+    return role === 'admin' || role === 'supervisor';
+  }
+
   function renderDualSelectorWidget(container) {
     if (!container) return;
+
+    const allowCloseDataset = canCloseDataset();
 
     // Build Fraud options
     const fraudOptions = fraudDatasets.map(item => {
@@ -190,9 +202,10 @@ const FCIP_DATASET = (function() {
               <span class="dual-meta-val">${new Intl.NumberFormat('id-ID').format(activeFraudDataset.total_rows || 0)} tx</span>
             </div>
           </div>
+          ${allowCloseDataset ? `
           <div style="margin-top:8px;text-align:right">
-            <button type="button" class="btn ghost small" style="color:var(--red);border:1px solid var(--red-border);font-size:10px;padding:3px 8px" onclick="FCIP_DATASET.closeActiveDataset('FRAUD')">⎋ Tutup Dataset</button>
-          </div>
+            <button type="button" class="btn ghost small" data-roles="admin,supervisor" style="color:var(--red);border:1px solid var(--red-border);font-size:10px;padding:3px 8px" onclick="FCIP_DATASET.closeActiveDataset('FRAUD')">⎋ Tutup Dataset</button>
+          </div>` : ''}
         ` : `
           <div class="dual-selector-empty">
             <span style="font-size:22px">📂</span>
@@ -249,9 +262,10 @@ const FCIP_DATASET = (function() {
               <span class="dual-meta-val">${new Intl.NumberFormat('id-ID').format(activeAmlDataset.total_rows || 0)} tx</span>
             </div>
           </div>
+          ${allowCloseDataset ? `
           <div style="margin-top:8px;text-align:right">
-            <button type="button" class="btn ghost small" style="color:var(--red);border:1px solid var(--red-border);font-size:10px;padding:3px 8px" onclick="FCIP_DATASET.closeActiveDataset('AML')">⎋ Tutup Dataset</button>
-          </div>
+            <button type="button" class="btn ghost small" data-roles="admin,supervisor" style="color:var(--red);border:1px solid var(--red-border);font-size:10px;padding:3px 8px" onclick="FCIP_DATASET.closeActiveDataset('AML')">⎋ Tutup Dataset</button>
+          </div>` : ''}
         ` : `
           <div class="dual-selector-empty">
             <span style="font-size:22px">📂</span>
@@ -584,6 +598,12 @@ const FCIP_DATASET = (function() {
     },
 
     async closeActiveDataset(category) {
+      if (!canCloseDataset()) {
+        const msg = 'Akses ditolak: hanya Admin dan Supervisor yang dapat menutup dataset.';
+        if (typeof toast === 'function') toast(msg, 'err');
+        else alert(msg);
+        return;
+      }
       const ds = category === 'FRAUD' ? activeFraudDataset : activeAmlDataset;
       if (!ds || !ds.upload_id) return;
       if (!confirm(`Konfirmasi Penutupan Dataset:\n\nApakah Anda yakin ingin menutup dataset "${ds.dataset_name || ds.upload_id}"?\n\nDataset ini tidak akan muncul di daftar dataset aktif dan jumlah dataset aktif akan otomatis berkurang.\n\nRiwayat dataset, transaksi, dan alert tetap tersimpan aman di database.`)) {

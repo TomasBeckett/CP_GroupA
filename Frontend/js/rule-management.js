@@ -1,58 +1,73 @@
 /**
- * FCIP Rule Management & Threshold Tuning
+ * Persisted FCIP monitoring rule management.
  */
 'use strict';
 
-const rules = [
-  {id:'RULE-TRX-007',name:'Rapid Sequential Transfers',desc:'Flag chained transfers that move funds quickly across linked accounts.',category:'Velocity',threshold:'≥ 5 transfers / 15 min',triggers:37,active:true},
-  {id:'RULE-STR-014',name:'Structuring Pattern',desc:'Detect amounts and repeated deposits clustered near configured review thresholds.',category:'Structuring',threshold:'Pattern match > 0.78',triggers:29,active:true},
-  {id:'RULE-GEO-021',name:'High-Risk Destination',desc:'Prioritize outbound transfer to a configured high-risk destination list.',category:'Geographic',threshold:'Country risk ≥ High',triggers:21,active:true},
-  {id:'RULE-VEL-002',name:'Velocity Limit',desc:'Compare current transaction count against baseline period.',category:'Velocity',threshold:'> 8 tx / 60 min',triggers:58,active:true},
-  {id:'RULE-DEV-031',name:'New Device Access',desc:'Review access from a new device or unusual device profile.',category:'Device',threshold:'First-seen device',triggers:18,active:false},
-  {id:'RULE-SCR-009',name:'Sanctions Screening',desc:'Route possible name or entity screening matches for human validation.',category:'Screening',threshold:'Match score ≥ 0.82',triggers:9,active:true}
-];
+let rules = [];
 
-function renderRules() {
+function ruleConditionLabel(rule) {
+  const condition = rule.condition_json || rule.condition || {};
+  const value = Array.isArray(condition.value)
+    ? condition.value.join(' - ')
+    : condition.value;
+  return `${condition.field || ''} ${condition.operator || ''} ${value ?? ''}`.trim();
+}
+
+async function renderRules() {
   const tbody = $('#rulesTableBody');
   if (!tbody) return;
 
+  try {
+    const response = await API.getRules();
+    rules = response.rules || [];
+    if ($('#ruleTotal')) $('#ruleTotal').textContent = String(rules.length);
+    if ($('#ruleActive')) {
+      $('#ruleActive').textContent = String(rules.filter(rule => rule.active).length);
+    }
+  } catch (error) {
+    tbody.innerHTML = `<tr><td colspan="6">${escapeHtml(error.error || 'Gagal memuat monitoring rules.')}</td></tr>`;
+    if ($('#ruleTotal')) $('#ruleTotal').textContent = '—';
+    if ($('#ruleActive')) $('#ruleActive').textContent = '—';
+    return;
+  }
+
   const q = ($('#ruleSearch')?.value || '').trim().toLowerCase();
   const cat = $('#ruleCategoryFilter')?.value || '';
-
-  const filtered = rules.filter(r => {
-    const matchQ = !q || (r.id + ' ' + r.name + ' ' + r.desc).toLowerCase().includes(q);
-    const matchCat = !cat || r.category === cat;
-    return matchQ && matchCat;
+  const filtered = rules.filter(rule => {
+    const matchQ = !q || `${rule.rule_id} ${rule.name} ${rule.description || ''}`.toLowerCase().includes(q);
+    return matchQ && (!cat || rule.category === cat);
   });
 
-  tbody.innerHTML = filtered.map(r => `
+  tbody.innerHTML = filtered.map(rule => `
     <tr>
-      <td><strong style="color:var(--cyan)">${escapeHtml(r.id)}</strong></td>
-      <td><strong>${escapeHtml(r.name)}</strong><br><small style="color:var(--text-muted)">${escapeHtml(r.desc)}</small></td>
-      <td><span class="tag ${r.category === 'Velocity' ? 'cyan' : r.category === 'Structuring' ? 'amber' : 'blue'}">${escapeHtml(r.category)}</span></td>
-      <td><code>${escapeHtml(r.threshold)}</code></td>
-      <td><strong>${escapeHtml(r.triggers)}</strong></td>
+      <td><strong style="color:var(--cyan)">${escapeHtml(rule.rule_id)}</strong></td>
+      <td><strong>${escapeHtml(rule.name)}</strong><br><small style="color:var(--text-muted)">${escapeHtml(rule.description || '')}</small></td>
+      <td><span class="tag ${rule.category === 'AML' ? 'amber' : rule.category === 'Fraud' ? 'red' : 'blue'}">${escapeHtml(rule.category)}</span></td>
+      <td><code>${escapeHtml(ruleConditionLabel(rule))}</code></td>
+      <td><strong>${escapeHtml(rule.trigger_count || 0)}</strong></td>
       <td>
         <label class="switch">
-          <input type="checkbox" ${r.active ? 'checked' : ''} onchange="toggleRule('${r.id}', this.checked)">
+          <input type="checkbox" ${rule.active ? 'checked' : ''} onchange="toggleRule('${escapeHtml(rule.rule_id)}', this.checked)">
           <span class="slider"></span>
         </label>
       </td>
     </tr>
-  `).join('');
+  `).join('') || '<tr><td colspan="6">Belum ada monitoring rule.</td></tr>';
 }
 
-window.toggleRule = function(ruleId, active) {
+window.toggleRule = async function(ruleId, active) {
   if (FCIP_GLOBAL.getStoredAuth()?.user?.role === 'auditor') {
     toast('Akses dibatasi: Auditor berstatus Read-Only.', 'err');
-    renderRules();
+    await renderRules();
     return;
   }
-  const r = rules.find(x => x.id === ruleId);
-  if (r) {
-    r.active = active;
-    toast(`Aturan ${r.id} sekarang: ${active ? 'AKTIF' : 'NON-AKTIF'}.`, 'ok');
+  try {
+    await API.setRuleActive(ruleId, active);
+    toast(`Aturan ${ruleId} sekarang: ${active ? 'AKTIF' : 'NON-AKTIF'}.`, 'ok');
+  } catch (error) {
+    toast(error.error || 'Gagal menyimpan status rule.', 'err');
   }
+  await renderRules();
 };
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -65,32 +80,56 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     FCIP_GLOBAL.openModal({
       title: 'Buat Aturan Deteksi Baru',
-      description: 'Konfigurasikan logika deteksi fraud atau AML baru ke pipeline engine.',
+      description: 'Rule tersimpan di Supabase dan dievaluasi server-side; gunakan kondisi terstruktur.',
       fields: [
-        { label: 'ID Aturan (e.g. RULE-AML-099)', name: 'id', value: `RULE-NEW-${Math.floor(Math.random()*900+100)}` },
+        { label: 'ID Aturan', name: 'rule_id', value: `RULE-${Math.floor(Math.random() * 900 + 100)}` },
         { label: 'Nama Aturan', name: 'name', value: '' },
         { label: 'Kategori', name: 'category', type: 'select', options: [
-          { value: 'Velocity', label: 'Velocity' },
-          { value: 'Structuring', label: 'Structuring' },
-          { value: 'Geographic', label: 'Geographic' },
-          { value: 'Device', label: 'Device' },
+          { value: 'AML', label: 'AML' },
+          { value: 'Fraud', label: 'Fraud' },
+          { value: 'Behavior', label: 'Behavior' },
           { value: 'Screening', label: 'Screening' }
         ]},
-        { label: 'Kondisi Ambang Batas (Threshold)', name: 'threshold', value: 'Amount > 500000000' },
-        { label: 'Deskripsi Logika', name: 'desc', type: 'textarea' }
+        { label: 'Field', name: 'field', type: 'select', options: [
+          { value: 'amount_idr', label: 'Nominal IDR' },
+          { value: 'risk_score', label: 'Model risk score' },
+          { value: 'transaction_hour', label: 'Jam transaksi' },
+          { value: 'counterparty_country', label: 'Negara counterparty' },
+          { value: 'transaction_type', label: 'Jenis transaksi' },
+          { value: 'direction', label: 'Arah transaksi' }
+        ]},
+        { label: 'Operator', name: 'operator', type: 'select', options: [
+          { value: 'gte', label: 'Lebih besar atau sama dengan' },
+          { value: 'lte', label: 'Lebih kecil atau sama dengan' },
+          { value: 'eq', label: 'Sama dengan' },
+          { value: 'between', label: 'Di antara (isi: batas bawah,batas atas)' },
+          { value: 'contains', label: 'Mengandung teks' }
+        ]},
+        { label: 'Nilai (rentang: angka1,angka2)', name: 'value', value: '' },
+        { label: 'Deskripsi', name: 'description', type: 'textarea' }
       ],
-      onConfirm: (data) => {
-        rules.unshift({
-          id: data.id,
-          name: data.name || 'Aturan Kustom Baru',
-          desc: data.desc || 'Deskripsi kustom.',
-          category: data.category || 'Velocity',
-          threshold: data.threshold || 'Default',
-          triggers: 0,
-          active: true
-        });
-        renderRules();
-        toast(`Aturan ${data.id} berhasil ditambahkan!`, 'ok');
+      onConfirm: async (data) => {
+        const numericField = ['amount_idr', 'risk_score', 'transaction_hour'].includes(data.field);
+        const rawValue = data.operator === 'between'
+          ? data.value.split(',').map(value => value.trim())
+          : data.value;
+        const value = numericField
+          ? (Array.isArray(rawValue) ? rawValue.map(Number) : Number(rawValue))
+          : rawValue;
+        try {
+          await API.createRule({
+            rule_id: data.rule_id,
+            name: data.name,
+            category: data.category,
+            description: data.description,
+            condition: { field: data.field, operator: data.operator, value },
+            active: true
+          });
+          toast(`Aturan ${data.rule_id} berhasil disimpan.`, 'ok');
+          await renderRules();
+        } catch (error) {
+          toast(error.error || 'Gagal menyimpan rule ke Supabase.', 'err');
+        }
       }
     });
   });

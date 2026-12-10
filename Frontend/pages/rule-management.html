@@ -1,19 +1,69 @@
 {% extends "base.html" %}
 {% block title %}FCIP Indonesia · Rule Management{% endblock %}
 {% block page_title %}Detection Rules Library{% endblock %}
-{% block page_subtitle %}Configure velocity limits, structuring thresholds, and behavioral triggers.{% endblock %}
+{% block page_subtitle %}Kelola aturan demo yang tersimpan di Supabase dan dievaluasi server-side.{% endblock %}
 {% block extra_css %}<link rel="stylesheet" href="/static/css/rule-management.css">{% endblock %}
 
 {% block content %}
-<section class="view active" id="view-rules" data-title="Rule Management" data-subtitle="Configure and review transaction-monitoring rules.">
-        <div class="page-heading"><div><div class="eyebrow">Detection controls</div><h1>Rule Management</h1><p>Kelola aturan pemantauan, threshold, dan status aktivasi deteksi transaksi.</p></div><button class="btn" id="addRuleBtn">＋ Create Rule</button></div>
-        <div class="grid stats-grid"><article class="stat-card"><div class="stat-top">TOTAL RULES<span class="stat-symbol">▽</span></div><div class="stat-value" id="ruleTotal">18</div><div class="stat-foot">Monitoring configuration set</div></article><article class="stat-card"><div class="stat-top">ACTIVE RULES<span class="stat-symbol">●</span></div><div class="stat-value" id="ruleActive">15</div><div class="stat-foot">Enabled in monitoring environment</div></article><article class="stat-card"><div class="stat-top">TRIGGERED TODAY<span class="stat-symbol">⌁</span></div><div class="stat-value">247</div><div class="stat-foot">Alert patterns matched</div></article><article class="stat-card"><div class="stat-top">NEEDS REVIEW<span class="stat-symbol">◷</span></div><div class="stat-value" style="color:var(--amber)">3</div><div class="stat-foot">Pending governance approval</div></article></div>
-        <div class="panel-head"><div><h2>Rule Library</h2><p>Aktif/nonaktifkan rule deteksi transaksi.</p></div><select id="ruleFilter" class="field-select" style="width:auto"><option value="">All rules</option><option value="active">Active only</option><option value="inactive">Inactive only</option></select></div><div class="rules-grid" id="rulesGrid"></div>
-      </section>
+<section class="view active" id="view-rules" data-title="Rule Management" data-subtitle="Konfigurasi dan evaluasi monitoring rules.">
+  <div class="page-heading">
+    <div>
+      <div class="eyebrow">DEMO MONITORING CONTROLS</div>
+      <h1>Rule Management</h1>
+      <p>Aturan berbasis kondisi terstruktur; bukan ekspresi kode bebas.</p>
+    </div>
+    <button class="btn" id="newRuleBtn">＋ Buat Aturan</button>
+  </div>
 
-      <!-- =====================================================================
-           VIEW 6: DATA OPERATIONS & AI MODEL
-           ===================================================================== -->
+  <div class="grid stats-grid">
+    <article class="stat-card">
+      <div class="stat-top">TOTAL RULES</div>
+      <div class="stat-value" id="ruleTotal">—</div>
+      <div class="stat-foot">Tersimpan di Supabase</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-top">ACTIVE RULES</div>
+      <div class="stat-value" id="ruleActive">—</div>
+      <div class="stat-foot">Dievaluasi oleh endpoint server</div>
+    </article>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Rule Library</h2>
+        <p>Perubahan status disimpan permanen setelah migration Supabase diterapkan.</p>
+      </div>
+      <div class="button-row">
+        <input id="ruleSearch" class="field" type="search" placeholder="Cari rule">
+        <select id="ruleCategoryFilter" class="field-select" style="width:auto">
+          <option value="">Semua kategori</option>
+          <option value="AML">AML</option>
+          <option value="Fraud">Fraud</option>
+          <option value="Behavior">Behavior</option>
+          <option value="Screening">Screening</option>
+        </select>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Nama Aturan</th>
+            <th>Kategori</th>
+            <th>Kondisi</th>
+            <th>Trigger</th>
+            <th>Aktif</th>
+          </tr>
+        </thead>
+        <tbody id="rulesTableBody">
+          <tr><td colspan="6">Memuat aturan...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</section>
 {% endblock %}
 
 {% block extra_js %}
