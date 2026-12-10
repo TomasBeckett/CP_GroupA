@@ -1,0 +1,70 @@
+{
+  "model_name": "FCIP_AML_RandomForest",
+  "algorithm": "RandomForestClassifier",
+  "parameters": {
+    "n_estimators": 150,
+    "max_depth": 10,
+    "min_samples_split": 10,
+    "min_samples_leaf": 4,
+    "class_weight": "balanced",
+    "random_state": 42
+  },
+  "feature_count": 46,
+  "dataset_source": "FCIP_Transaction_SYNTHETIC_REALISTIC_100000.csv",
+  "artifact_suffix": "_v2",
+  "split_method": "Chronological 70% train / 15% validation / 15% test",
+  "train_rows": 70000,
+  "validation_rows": 15000,
+  "test_rows": 15000,
+  "decision_threshold": 0.636585,
+  "validation_f1_suspicious": 0.8077,
+  "train_roc_auc": 0.9754,
+  "train_f1": 0.8188,
+  "test_roc_auc": 0.949,
+  "test_pr_auc": 0.8131,
+  "test_f1_suspicious": 0.7318,
+  "overfitting_generalization_gap": 0.0264,
+  "precision_normal": 0.9692,
+  "recall_normal": 0.9634,
+  "f1_normal": 0.9663,
+  "precision_suspicious": 0.7147,
+  "recall_suspicious": 0.7497,
+  "f1_suspicious": 0.7318,
+  "confusion_matrix": [
+    [
+      12877,
+      489
+    ],
+    [
+      409,
+      1225
+    ]
+  ],
+  "classification_report": {
+    "NORMAL": {
+      "precision": 0.9692157157910583,
+      "recall": 0.9634146341463414,
+      "f1-score": 0.9663064685577067,
+      "support": 13366.0
+    },
+    "SUSPICIOUS": {
+      "precision": 0.7147024504084014,
+      "recall": 0.7496940024479805,
+      "f1-score": 0.7317801672640383,
+      "support": 1634.0
+    },
+    "accuracy": 0.9401333333333334,
+    "macro avg": {
+      "precision": 0.8419590830997299,
+      "recall": 0.8565543182971609,
+      "f1-score": 0.8490433179108725,
+      "support": 15000.0
+    },
+    "weighted avg": {
+      "precision": 0.941490737415374,
+      "recall": 0.9401333333333334,
+      "f1-score": 0.9407587368034498,
+      "support": 15000.0
+    }
+  }
+}
