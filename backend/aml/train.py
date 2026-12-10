@@ -6,6 +6,7 @@ Run via: python -m backend.aml.train
 """
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -17,9 +18,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import joblib
-from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     average_precision_score,
     classification_report,
@@ -27,41 +25,30 @@ from sklearn.metrics import (
     f1_score,
     roc_auc_score,
 )
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder
 
-from backend.aml.random_forest import CATEGORICAL, FEATURES, NUMERIC
+from backend.aml.random_forest import FEATURES
 from backend.config.paths import AML_MODELS_DIR, PROJECT_ROOT as CONFIG_ROOT
+from backend.services.model_training import (
+    chronological_split,
+    make_random_forest_pipeline,
+    select_f1_threshold,
+)
 from backend.services.training_data import load_and_enrich_data
 
-
-def make_pipeline() -> Pipeline:
-    """Create regularized Random Forest preprocessing + classifier pipeline."""
-    numeric_pipe = Pipeline([
-        ("imputer", SimpleImputer(strategy="median", add_indicator=False))
-    ])
-    categorical_pipe = Pipeline([
-        ("imputer", SimpleImputer(strategy="most_frequent")),
-        ("onehot", OneHotEncoder(handle_unknown="ignore")),
-    ])
-    prep = ColumnTransformer([
-        ("numeric", numeric_pipe, NUMERIC),
-        ("categorical", categorical_pipe, CATEGORICAL),
-    ])
-    clf = RandomForestClassifier(
-        n_estimators=150,
-        max_depth=10,
-        min_samples_leaf=4,
-        min_samples_split=10,
-        max_features="sqrt",
-        class_weight="balanced",
-        random_state=42,
-        n_jobs=-1,
-    )
-    return Pipeline([("preprocessor", prep), ("classifier", clf)])
+DEFAULT_DATASET_NAME = "FCIP_Transaction_SYNTHETIC_REALISTIC_V3_100000.csv"
+DEFAULT_ARTIFACT_SUFFIX = "_v3"
 
 
-def train_aml_model(max_rows: int | None = 100000):
+def make_pipeline():
+    """Create the shared regularized Random Forest pipeline."""
+    return make_random_forest_pipeline()
+
+
+def train_aml_model(
+    max_rows: int | None = 100000,
+    dataset_name: str | None = DEFAULT_DATASET_NAME,
+    artifact_suffix: str = DEFAULT_ARTIFACT_SUFFIX,
+):
     """Train the AML Random Forest model and persist artifacts to backend/models/aml/."""
     t_start = time.time()
     AML_MODELS_DIR.mkdir(parents=True, exist_ok=True)
@@ -70,21 +57,25 @@ def train_aml_model(max_rows: int | None = 100000):
     print("MEMULAI PELATIHAN MODEL AML RANDOM FOREST (SUPERVISED REGULARIZED)")
     print("=" * 70)
 
-    df = load_and_enrich_data(max_rows=max_rows)
+    df = load_and_enrich_data(max_rows=max_rows, dataset_name=dataset_name)
     print(f"Total baris dimuat: {len(df):,}")
+    dataset_source = str(df.attrs.get("dataset_source", "unknown"))
+    print(f"Sumber data: {dataset_source}")
 
     labelled = df[df["scenario_label"].astype(str).str.upper().isin(["NORMAL", "SUSPICIOUS"])].copy()
     labelled["target"] = (labelled["scenario_label"].astype(str).str.upper() == "SUSPICIOUS").astype(int)
     labelled = labelled.sort_values(["_tx_time", "transaction_id"], kind="mergesort").reset_index(drop=True)
 
-    split = int(len(labelled) * 0.8)
-    train, test = labelled.iloc[:split], labelled.iloc[split:]
+    train, validation, test = chronological_split(labelled)
     print(f"Train baris: {len(train):,} ({str(train['_tx_time'].min())} s/d {str(train['_tx_time'].max())})")
+    print(f"Validation baris: {len(validation):,} ({str(validation['_tx_time'].min())} s/d {str(validation['_tx_time'].max())})")
     print(f"Test baris:  {len(test):,} ({str(test['_tx_time'].min())} s/d {str(test['_tx_time'].max())})")
     print(f"Distribusi label train: NORMAL={int((train['target']==0).sum())}, SUSPICIOUS={int((train['target']==1).sum())}")
+    print(f"Distribusi label validation: NORMAL={int((validation['target']==0).sum())}, SUSPICIOUS={int((validation['target']==1).sum())}")
     print(f"Distribusi label test:  NORMAL={int((test['target']==0).sum())}, SUSPICIOUS={int((test['target']==1).sum())}")
 
     X_train, y_train = train[FEATURES], train["target"]
+    X_validation, y_validation = validation[FEATURES], validation["target"]
     X_test, y_test = test[FEATURES], test["target"]
 
     print("\nMelatih Pipeline Random Forest...")
@@ -93,16 +84,22 @@ def train_aml_model(max_rows: int | None = 100000):
     model.fit(X_train, y_train)
     print(f"Pelatihan selesai dalam {time.time() - t_fit:.2f} detik.")
 
+    prob_validation = model.predict_proba(X_validation)[:, 1]
+    threshold = select_f1_threshold(y_validation, prob_validation)
+    model.decision_threshold_ = threshold
+
     prob_train = model.predict_proba(X_train)[:, 1]
-    pred_train = (prob_train >= 0.50).astype(int)
+    pred_train = (prob_train >= threshold).astype(int)
     auc_train = float(roc_auc_score(y_train, prob_train))
     f1_train = float(f1_score(y_train, pred_train, zero_division=0))
 
     prob_test = model.predict_proba(X_test)[:, 1]
-    pred_test = (prob_test >= 0.50).astype(int)
+    pred_test = (prob_test >= threshold).astype(int)
     auc_test = float(roc_auc_score(y_test, prob_test))
     pr_auc_test = float(average_precision_score(y_test, prob_test))
     f1_test = float(f1_score(y_test, pred_test, zero_division=0))
+    validation_pred = (prob_validation >= threshold).astype(int)
+    validation_f1 = float(f1_score(y_validation, validation_pred, zero_division=0))
 
     cm = confusion_matrix(y_test, pred_test, labels=[0, 1])
     report = classification_report(
@@ -111,6 +108,7 @@ def train_aml_model(max_rows: int | None = 100000):
 
     overfitting_gap = abs(auc_train - auc_test)
     print("\nHASIL EVALUASI AML RANDOM FOREST:")
+    print(f"- Threshold terpilih dari validation: {threshold:.4f} (validation F1: {validation_f1:.4f})")
     print(f"- Train ROC-AUC: {auc_train:.4f} | Test ROC-AUC: {auc_test:.4f} (Gap: {overfitting_gap:.4f})")
     print(f"- Precision NORMAL: {report['NORMAL']['precision']:.4f} | Recall NORMAL: {report['NORMAL']['recall']:.4f}")
     print(f"- Precision SUSPICIOUS: {report['SUSPICIOUS']['precision']:.4f} | Recall SUSPICIOUS: {report['SUSPICIOUS']['recall']:.4f}")
@@ -127,9 +125,14 @@ def train_aml_model(max_rows: int | None = 100000):
             "random_state": 42,
         },
         "feature_count": len(FEATURES),
-        "split_method": "Chronological 80% train / 20% test",
+        "dataset_source": dataset_source,
+        "artifact_suffix": artifact_suffix,
+        "split_method": "Chronological 70% train / 15% validation / 15% test",
         "train_rows": len(train),
+        "validation_rows": len(validation),
         "test_rows": len(test),
+        "decision_threshold": round(threshold, 6),
+        "validation_f1_suspicious": round(validation_f1, 4),
         "train_roc_auc": round(auc_train, 4),
         "train_f1": round(f1_train, 4),
         "test_roc_auc": round(auc_test, 4),
@@ -146,20 +149,34 @@ def train_aml_model(max_rows: int | None = 100000):
         "classification_report": report,
     }
 
-    p_primary = AML_MODELS_DIR / "fcip_aml_random_forest_pipeline.joblib"
+    p_primary = AML_MODELS_DIR / f"fcip_aml_random_forest_pipeline{artifact_suffix}.joblib"
     joblib.dump(model, p_primary)
     print(f"\nModel tersimpan di:\n- {p_primary}")
 
-    m_primary = AML_MODELS_DIR / "fcip_model_metrics.json"
+    m_primary = AML_MODELS_DIR / f"fcip_model_metrics{artifact_suffix}.json"
     m_json = json.dumps(metrics, indent=2)
     m_primary.write_text(m_json, encoding="utf-8")
-    (AML_MODELS_DIR / "AML_RANDOM_FOREST_METRICS.json").write_text(m_json, encoding="utf-8")
+    (AML_MODELS_DIR / f"AML_RANDOM_FOREST_METRICS{artifact_suffix.upper()}.json").write_text(
+        m_json, encoding="utf-8"
+    )
     print(f"\nMetrik tersimpan di:\n- {m_primary}")
 
+    data_note = (
+        "Dataset sintetis; metrik test hanya mengukur konsistensi terhadap pola "
+        "yang dibangun dan bukan bukti performa pada transaksi dunia nyata."
+        if "SYNTHETIC" in dataset_source.upper()
+        else "Metrik test tidak menggantikan pemantauan performa pada data produksi."
+    )
+    report_version = artifact_suffix.strip("_").upper() or "V1 BASELINE"
     report_md = f"""# Laporan Evaluasi Model AML (Random Forest)
+Versi: **{report_version}**
 
 ## 1. Ringkasan Eksekutif
-Model AML (*Anti-Money Laundering*) telah dilatih ulang menggunakan algoritma **Supervised Random Forest Classifier** dengan regularisasi parameter untuk mencegah *overfitting* dan menekan tingkat *False Positive* pada transaksi nasabah normal. Model dievaluasi menggunakan pemisahan kronologis (*chronological split*) untuk menjamin tidak adanya kebocoran data (*data leakage*).
+Model AML (*Anti-Money Laundering*) menggunakan **Supervised Random Forest Classifier**. Data dibagi secara kronologis; threshold dipilih pada validation set dan hasil final dilaporkan pada test set yang tidak digunakan saat pemilihan threshold.
+
+**Sumber dataset:** `{dataset_source}`
+
+**Catatan:** {data_note}
 
 ## 2. Spesifikasi Model & Hyperparameter
 - **Algoritma:** `sklearn.ensemble.RandomForestClassifier`
@@ -169,13 +186,16 @@ Model AML (*Anti-Money Laundering*) telah dilatih ulang menggunakan algoritma **
 - **Min Samples Leaf:** 4
 - **Min Samples Split:** 10
 - **Class Weight:** `balanced`
-- **Pemisahan Data:** 80% Transaksi Awal (*Train*) / 20% Transaksi Akhir (*Test*)
+- **Pemisahan Data:** 70% *Train* / 15% *Validation* / 15% *Test*
+- **Threshold keputusan:** {threshold:.4f} (dipilih dari validation untuk memaksimalkan F1 SUSPICIOUS)
 
-## 3. Verifikasi Overfitting (Train vs Test Gap)
+## 3. Evaluasi Validation dan Generalisasi
 | Metrik Evaluasi | Data Latih (Train) | Data Uji (Test) | Selisih (Gap) | Status Generalisasi |
 |---|---:|---:|---:|:---:|
-| **ROC-AUC** | **{auc_train:.4f}** | **{auc_test:.4f}** | **{overfitting_gap:.4f}** | **Sangat Baik ($< 0.05$)** |
-| **F1-Score (SUSPICIOUS)** | **{f1_train:.4f}** | **{f1_test:.4f}** | **{abs(f1_train - f1_test):.4f}** | **Sangat Baik** |
+| **ROC-AUC** | **{auc_train:.4f}** | **{auc_test:.4f}** | **{overfitting_gap:.4f}** | - |
+| **F1-Score (SUSPICIOUS)** | **{f1_train:.4f}** | **{f1_test:.4f}** | **{abs(f1_train - f1_test):.4f}** | - |
+
+F1 SUSPICIOUS pada validation set: **{validation_f1:.4f}**.
 
 ## 4. Evaluasi Kinerja per Kelas (Held-out Test)
 | Kelas Transaksi | Precision | Recall | F1-Score | Support (Baris Uji) |
@@ -190,15 +210,22 @@ Model AML (*Anti-Money Laundering*) telah dilatih ulang menggunakan algoritma **
 | **Aktual NORMAL** | {cm[0][0]:,} | {cm[0][1]:,} |
 | **Aktual SUSPICIOUS** | {cm[1][0]:,} | {cm[1][1]:,} |
 """
-    (CONFIG_ROOT / "AML_RANDOM_FOREST_REPORT.md").write_text(report_md, encoding="utf-8")
-    docs_dir = CONFIG_ROOT / "docs" / "documentation"
-    if (CONFIG_ROOT / "docs").exists():
-        docs_dir.mkdir(parents=True, exist_ok=True)
-        (docs_dir / "AML_RANDOM_FOREST_REPORT.md").write_text(report_md, encoding="utf-8")
+    report_name = f"AML_RANDOM_FOREST_REPORT{artifact_suffix.upper()}.md"
+    report_path = CONFIG_ROOT / "docs" / "documentation" / report_name
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(report_md, encoding="utf-8")
+    print(f"Laporan evaluasi tersimpan di:\n- {report_path}")
     print(f"\nSeluruh proses selesai dalam {time.time() - t_start:.2f} detik.")
     return metrics
 
 
 if __name__ == "__main__":
     warnings.filterwarnings("ignore", category=FutureWarning)
-    train_aml_model()
+    parser = argparse.ArgumentParser(description="Train AML Random Forest model")
+    parser.add_argument("--dataset", dest="dataset_name", default=DEFAULT_DATASET_NAME)
+    parser.add_argument("--artifact-suffix", default=DEFAULT_ARTIFACT_SUFFIX)
+    args = parser.parse_args()
+    train_aml_model(
+        dataset_name=args.dataset_name,
+        artifact_suffix=args.artifact_suffix,
+    )
