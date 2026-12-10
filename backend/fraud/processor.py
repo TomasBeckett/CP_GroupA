@@ -21,17 +21,16 @@ from backend.config.paths import (
     PROJECT_ROOT as ROOT,
     FRAUD_MODEL_PATH,
 )
-from backend.fraud.isolation_forest import FraudIsolationForest
-
 MODEL_PATH = FRAUD_MODEL_PATH
 _MODEL_CACHE: Dict[str, Any] = {}
 
 from backend.fraud.detector import FraudDetector
+from backend.services.training_data import HISTORY_FEATURE_COLUMNS, compute_batch_history_features
 from backend.utils.db import bulk_upsert, fetch_rows_by_ids, get_raw_connection
 
 
 def _get_cached_fraud_model() -> Any:
-    """Load and cache the Fraud Isolation Forest pipeline keyed by MODEL_PATH."""
+    """Load and cache the fraud classification pipeline keyed by MODEL_PATH."""
     cache_key = str(MODEL_PATH)
     if cache_key not in _MODEL_CACHE:
         _MODEL_CACHE[cache_key] = joblib.load(MODEL_PATH)
@@ -200,7 +199,10 @@ def validate_single_frame(df: pd.DataFrame, dataset_type: str) -> Dict[str, Any]
             # Check aliases (e.g. amount -> amount_idr, transaction_time -> value_datetime_utc)
             if r == "amount_idr" and ("amount_original" in lower_map or "amount" in lower_map):
                 continue
-            if r == "value_datetime_utc" and ("transaction_time" in lower_map or "created_at" in lower_map):
+            if r == "value_datetime_utc" and any(
+                alias in lower_map
+                for alias in ("transaction_time", "transaction_timestamp", "created_at")
+            ):
                 continue
             errors.append(f"Kolom wajib '{r}' tidak ditemukan dalam dataset {dataset_type}.")
 
@@ -227,6 +229,7 @@ def validate_single_frame(df: pd.DataFrame, dataset_type: str) -> Dict[str, Any]
         time_col = (
             lower_map.get("value_datetime_utc")
             or lower_map.get("transaction_time")
+            or lower_map.get("transaction_timestamp")
             or lower_map.get("created_at")
             or lower_map.get("time")
         )
@@ -236,7 +239,7 @@ def validate_single_frame(df: pd.DataFrame, dataset_type: str) -> Dict[str, Any]
             if invalid_dt > 0:
                 errors.append(f"Terdapat {invalid_dt} baris tanggal transaksi tidak valid pada '{time_col}'.")
         else:
-            errors.append("Dataset transaksi harus memiliki kolom tanggal transaksi (value_datetime_utc / transaction_time / created_at / time).")
+            errors.append("Dataset transaksi harus memiliki kolom tanggal transaksi (value_datetime_utc / transaction_time / transaction_timestamp / created_at / time).")
 
         amt_col = lower_map.get("amount_idr") or lower_map.get("amount") or lower_map.get("amount_original")
         if amt_col:
@@ -478,7 +481,7 @@ def execute_fraud_pipeline(
     user_id: Optional[str] = None,
     batch_id: Optional[str] = None,
     dataset_name: str = "Fraud Dataset Batch",
-    threshold: float = 0.50,
+    threshold: Optional[float] = None,
     aml_batch_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute end-to-end relational enrichment, feature engineering, ML prediction, and Alert creation.
@@ -753,23 +756,20 @@ def execute_fraud_pipeline(
                 return s.fillna(default)
 
             tx = _fill_reference_features(tx)
+            if not all(h in tx.columns for h in HISTORY_FEATURE_COLUMNS):
+                tx = compute_batch_history_features(tx, cur=cur)
             tx["hour"] = tx["_tx_time"].dt.hour
             tx["day_of_week"] = tx["_tx_time"].dt.dayofweek
             tx["log_amount_idr"] = np.log1p(tx["amount_idr"].clip(lower=0))
             tx["fx_rate_reference"] = _get_num_series(tx, "fx_rate_reference", 1.0)
             tx["account_age_days"] = _get_num_series(tx, "account_age_days", 180.0)
             tx["customer_tenure_days"] = _get_num_series(tx, "customer_tenure_days", 365.0)
-            tx["customer_kyc_completeness_score"] = _get_num_series(tx, "kyc_completeness_score", 95.0)
+            tx["customer_kyc_completeness_score"] = _get_num_series(tx, "customer_kyc_completeness_score", 95.0)
             tx["device_age_days"] = _get_num_series(tx, "device_age_days", 90.0)
             tx["merchant_age_days"] = _get_num_series(tx, "merchant_age_days", 120.0)
             tx["merchant_outlet_count"] = _get_num_series(tx, "outlet_count", 1.0)
-            tx["prior_tx_count_1h"] = _get_num_series(tx, "prior_tx_count_1h", 1.0)
-            tx["prior_tx_count_24h"] = _get_num_series(tx, "prior_tx_count_24h", 3.0)
-            tx["prior_amount_idr_1h"] = _get_num_series(tx, "prior_amount_idr_1h", tx["amount_idr"] * 0.5)
-            tx["prior_amount_idr_24h"] = _get_num_series(tx, "prior_amount_idr_24h", tx["amount_idr"] * 1.5)
-            tx["prior_in_amount_idr_24h"] = _get_num_series(tx, "prior_in_amount_idr_24h", 0.0)
-            tx["prior_out_amount_idr_24h"] = _get_num_series(tx, "prior_out_amount_idr_24h", tx["amount_idr"])
-            tx["minutes_since_previous_tx"] = _get_num_series(tx, "minutes_since_previous_tx", 45.0)
+            for h_col in HISTORY_FEATURE_COLUMNS:
+                tx[h_col] = pd.to_numeric(tx.get(h_col), errors="coerce")
 
             # Default categoricals
             defaults = {
@@ -794,8 +794,11 @@ def execute_fraud_pipeline(
             from backend.aml.random_forest import NUMERIC, CATEGORICAL
             for col in NUMERIC:
                 if col not in tx.columns:
-                    tx[col] = 0.0
-                tx[col] = pd.to_numeric(tx[col], errors="coerce").fillna(0.0).astype(float)
+                    tx[col] = np.nan if col == "minutes_since_previous_tx" else 0.0
+                parsed_num = pd.to_numeric(tx[col], errors="coerce")
+                if col != "minutes_since_previous_tx":
+                    parsed_num = parsed_num.fillna(0.0)
+                tx[col] = parsed_num.astype(float)
 
             for col in CATEGORICAL:
                 if col not in tx.columns:
@@ -807,6 +810,8 @@ def execute_fraud_pipeline(
                 return {"ok": False, "error": f"Model Fraud ML tidak ditemukan di {MODEL_PATH}."}
 
             model = _get_cached_fraud_model()
+            if threshold is None:
+                threshold = float(getattr(model, "decision_threshold_", 0.5))
             scores_matrix = model.predict_proba(tx[FRAUD_FEATURES])
             classes = list(model.classes_)
             susp_idx = classes.index(1) if 1 in classes else classes.index(np.int64(1))
@@ -838,7 +843,7 @@ def execute_fraud_pipeline(
                 if rules:
                     reason = f"Aturan Fraud Terpicu: {'; '.join(rules)}. Skor risiko ML: {score*100:.1f}%."
                 else:
-                    reason = f"Prediksi model Fraud Isolation Forest ({score*100:.1f}% skor risiko anomali)."
+                    reason = f"Prediksi model Fraud Random Forest ({score*100:.1f}% skor risiko)."
                 alert_reasons.append(reason)
 
             tx["risk_score"] = final_scores
