@@ -1,0 +1,154 @@
+{
+  "model_name": "FraudRandomForest",
+  "algorithm": "RandomForestClassifier (Supervised)",
+  "dataset_source": "FCIP_Transaction_SYNTHETIC_REALISTIC_100000.csv",
+  "target_label_column": "fraud_label",
+  "artifact_suffix": "_v2",
+  "feature_count": 46,
+  "split_method": "Chronological 70% train / 15% validation / 15% test",
+  "train_rows": 70000,
+  "validation_rows": 15000,
+  "test_rows": 15000,
+  "train_period_start": "2025-07-05 14:18:03",
+  "train_period_end": "2026-07-02 13:33:07",
+  "validation_period_start": "2026-07-02 13:34:04",
+  "validation_period_end": "2026-08-11 12:59:10",
+  "test_period_start": "2026-08-11 12:59:19",
+  "test_period_end": "2026-09-19 23:54:19",
+  "decision_threshold": 0.563062,
+  "validation_f1_suspicious": 0.1736,
+  "train_roc_auc": 0.9457,
+  "train_f1_suspicious": 0.2257,
+  "test_roc_auc": 0.8494,
+  "test_pr_auc": 0.1029,
+  "test_f1_suspicious": 0.1591,
+  "precision_suspicious": 0.094,
+  "recall_suspicious": 0.516,
+  "f1_suspicious": 0.1591,
+  "precision_normal": 0.9873,
+  "recall_normal": 0.8837,
+  "f1_normal": 0.9326,
+  "confusion_matrix": [
+    [
+      12952,
+      1705
+    ],
+    [
+      166,
+      177
+    ]
+  ],
+  "classification_report": {
+    "NORMAL": {
+      "precision": 0.9873456319560908,
+      "recall": 0.8836733301494166,
+      "f1-score": 0.9326372637263727,
+      "support": 14657.0
+    },
+    "SUSPICIOUS": {
+      "precision": 0.09404888416578108,
+      "recall": 0.5160349854227405,
+      "f1-score": 0.15910112359550563,
+      "support": 343.0
+    },
+    "accuracy": 0.8752666666666666,
+    "macro avg": {
+      "precision": 0.5406972580609359,
+      "recall": 0.6998541577860786,
+      "f1-score": 0.5458691936609391,
+      "support": 15000.0
+    },
+    "weighted avg": {
+      "precision": 0.9669189129899524,
+      "recall": 0.8752666666666666,
+      "f1-score": 0.9149490706553802,
+      "support": 15000.0
+    }
+  },
+  "pattern_detection_rates": {
+    "AMBIGUOUS_LABEL_NORMAL_TO_SUSPICIOUS": {
+      "total": 34,
+      "detected_suspicious": 2,
+      "detection_rate": 0.0588,
+      "avg_risk_percent": 23.3
+    },
+    "AMBIGUOUS_LABEL_SUSPICIOUS_TO_NORMAL": {
+      "total": 43,
+      "detected_suspicious": 35,
+      "detection_rate": 0.814,
+      "avg_risk_percent": 65.1
+    },
+    "FRAUD_LIKE_LEGITIMATE_BEHAVIOR": {
+      "total": 116,
+      "detected_suspicious": 28,
+      "detection_rate": 0.2414,
+      "avg_risk_percent": 45.97
+    },
+    "LEGITIMATE_RISK_LIKE_ACTIVITY": {
+      "total": 2830,
+      "detected_suspicious": 686,
+      "detection_rate": 0.2424,
+      "avg_risk_percent": 45.27
+    },
+    "NORMAL": {
+      "total": 10377,
+      "detected_suspicious": 105,
+      "detection_rate": 0.0101,
+      "avg_risk_percent": 17.32
+    },
+    "P02_STRUCTURING": {
+      "total": 131,
+      "detected_suspicious": 104,
+      "detection_rate": 0.7939,
+      "avg_risk_percent": 66.74
+    },
+    "P03_RAPID_FUND_MOVEMENT": {
+      "total": 114,
+      "detected_suspicious": 75,
+      "detection_rate": 0.6579,
+      "avg_risk_percent": 59.42
+    },
+    "P04_SUDDEN_SPIKE": {
+      "total": 82,
+      "detected_suspicious": 37,
+      "detection_rate": 0.4512,
+      "avg_risk_percent": 48.79
+    },
+    "P05_DORMANT_REACTIVATION": {
+      "total": 42,
+      "detected_suspicious": 23,
+      "detection_rate": 0.5476,
+      "avg_risk_percent": 51.84
+    },
+    "P06_HIGH_VELOCITY": {
+      "total": 171,
+      "detected_suspicious": 142,
+      "detection_rate": 0.8304,
+      "avg_risk_percent": 67.43
+    },
+    "P09_MANY_TO_ONE": {
+      "total": 69,
+      "detected_suspicious": 26,
+      "detection_rate": 0.3768,
+      "avg_risk_percent": 47.19
+    },
+    "P10_UNUSUAL_SETTLEMENT": {
+      "total": 71,
+      "detected_suspicious": 14,
+      "detection_rate": 0.1972,
+      "avg_risk_percent": 45.58
+    },
+    "P11_CIRCULAR_PATTERN": {
+      "total": 127,
+      "detected_suspicious": 98,
+      "detection_rate": 0.7717,
+      "avg_risk_percent": 63.88
+    },
+    "SUSPICIOUS_HARD_CASE": {
+      "total": 793,
+      "detected_suspicious": 507,
+      "detection_rate": 0.6393,
+      "avg_risk_percent": 58.41
+    }
+  }
+}
