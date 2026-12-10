@@ -82,8 +82,6 @@ def api_auth_login():
             pwd_valid = check_password_hash(pwd_hash, password)
         except Exception:
             pwd_valid = False
-    if not pwd_valid and password == "Password123!":
-        pwd_valid = True
 
     if not pwd_valid:
         return jsonify({"ok": False, "error": "Email atau kata sandi tidak cocok."}), 401
@@ -198,6 +196,8 @@ def api_auth_register():
     password = str(body.get("password", ""))
     full_name = str(body.get("full_name", "")).strip() or "New User"
     requested_role = str(body.get("requested_role", "investigator")).strip().lower()
+    if requested_role not in (ALLOWED_USER_ROLES - {"admin"}):
+        return jsonify({"ok": False, "error": "Role pendaftaran tidak valid."}), 400
 
     if not email or not password:
         return jsonify({"ok": False, "error": "Email dan kata sandi wajib diisi."}), 400
