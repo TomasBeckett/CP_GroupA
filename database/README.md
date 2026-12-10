@@ -31,17 +31,21 @@ Seluruh dataset dikelompokkan secara terstruktur berdasarkan domain fungsionalny
 
 ---
 
-## ⚙️ Migrasi dan Seeding Basis Data
+## ⚙️ Skema Supabase dan Migration
 
-- **`migrations/001_initial_schema.sql`**: Definisi skema tabel MariaDB/MySQL:
-  - `users`: Data pengguna, role, status akun (`active`, `pending`), dan hash sandi.
-  - `transactions`: Tabel utama transaksi keuangan.
-  - `alerts`: Peringatan transaksi mencurigakan hasil inferensi ML.
-  - `investigations`: Manajemen investigasi kasus kejahatan keuangan.
-  - `audit_logs`: Catatan riwayat aktivitas keamanan yang tidak dapat diubah (immutable).
-  - `upload_batches`: Riwayat metadata unggahan file transaksi.
+- **`schema_supabase.sql`**: Skema bootstrap PostgreSQL untuk Supabase.
+- **`migrations/002_demo_mvp.sql`**: Migration idempotent untuk metadata dan
+  record baris karantina serta tabel `monitoring_rules` dengan rule demo. Jalankan
+  di Supabase SQL Editor sebelum menggunakan rule management atau unified upload
+  yang menyimpan baris karantina.
+- **`migrations/001_initial_schema.sql`**: Skema historis MySQL/MariaDB; bukan
+  migration PostgreSQL Supabase.
 
 - **`seeds/`**:
-  - `import_reference_data.py`: Skrip impor data nasabah, rekening, dan perangkat ke MariaDB.
+  - `import_reference_data.py`: Skrip impor data nasabah, rekening, dan perangkat.
   - `import_transactions.py`: Skrip impor transaksi masal ke basis data.
   - `import_predictions.py`: Skrip impor hasil scoring risiko ke tabel alerts.
+
+Pada deployment Vercel, file staging bersifat sementara. Metadata batch dan
+baris karantina pada alur unified disimpan di Supabase setelah migration
+`002_demo_mvp.sql` diterapkan.
