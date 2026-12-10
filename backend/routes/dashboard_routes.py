@@ -35,6 +35,8 @@ from backend.services.auth_service import get_current_user, record_audit_log, re
 from backend.utils.db import check_connection, get_db_cursor
 
 dashboard_bp = Blueprint("dashboard_bp", __name__)
+ALL_AUTH_ROLES = ("admin", "analyst", "investigator", "supervisor", "auditor")
+CASE_REPORT_ROLES = ("admin", "investigator", "supervisor", "auditor")
 
 
 @dashboard_bp.get("/")
@@ -91,6 +93,7 @@ def serve_root_assets(filename):
 
 
 @dashboard_bp.get("/api/workspace/badges")
+@require_roles(*ALL_AUTH_ROLES)
 def api_workspace_badges():
     """Returns live sidebar badge counts (alert accounts, active cases, pending users)."""
     alert_accounts = 0
@@ -109,7 +112,7 @@ def api_workspace_badges():
 
     try:
         with get_db_cursor(commit=False) as cur:
-            cur.execute("SELECT COUNT(DISTINCT account_id) AS cnt FROM alerts WHERE UPPER(priority) = 'CRITICAL'")
+            cur.execute("SELECT COUNT(DISTINCT account_id) AS cnt FROM alerts")
             alert_accounts = int((cur.fetchone() or {}).get("cnt") or 0)
 
             cur.execute(
@@ -136,7 +139,7 @@ def health():
     """System health check: verifies database, ML model, and dataset connectivity."""
     model, load_err, aml_model, aml_err = get_models()
     fraud_model, fraud_err = get_fraud_model()
-    active_model = aml_model if aml_model is not None else model
+    active_model = model if model is not None else aml_model
     if active_model is None:
         return jsonify({"ok": False, "error": aml_err or load_err or "Model belum dilatih."}), 503
 
@@ -146,14 +149,14 @@ def health():
         rows = 0
 
     db_status = check_connection() if MYSQL_AVAILABLE else {"ok": False, "error": "Modul db tidak tersedia"}
-    model_name = SECONDARY_MODEL_PATH.name if aml_model is not None else PRIMARY_MODEL_PATH.name
+    model_name = PRIMARY_MODEL_PATH.name if model is not None else SECONDARY_MODEL_PATH.name
     fraud_model_name = FRAUD_MODEL_PATH.name if FRAUD_MODEL_PATH is not None else None
 
     return jsonify({
         "ok": True,
         "model_type": type(getattr(active_model, "named_steps", {}).get("classifier", active_model)).__name__,
         "model_path": str(model_name),
-        "aml_model_path": str(SECONDARY_MODEL_PATH.name),
+        "aml_model_path": str(model_name),
         "fraud_model_path": str(fraud_model_name) if fraud_model_name else None,
         "feature_count": len(FEATURES),
         "scored_transaction_rows": rows,
@@ -171,6 +174,7 @@ def health():
 
 @dashboard_bp.get("/api/summary")
 @dashboard_bp.get("/api/dashboard/summary")
+@require_roles(*ALL_AUTH_ROLES)
 def summary():
     """Aggregates batch-scoped dashboard metrics and actual prediction trends."""
     threshold = request.args.get("threshold", default="0.5")
@@ -628,11 +632,9 @@ def _where_sql(conditions):
 
 
 @dashboard_bp.get("/api/reporting/stats")
+@require_roles(*CASE_REPORT_ROLES)
 def reporting_stats():
     """Returns live report metrics for the selected type, risk, and time scope."""
-    current_usr = get_current_user()
-    if current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst":
-        return jsonify({"ok": False, "error": "Akses ditolak: role 'analyst' tidak diizinkan mengakses Reporting."}), 403
     if not MYSQL_AVAILABLE:
         return jsonify({"ok": False, "error": "Database MySQL tidak tersedia."}), 503
 
@@ -843,11 +845,9 @@ def reporting_stats():
 
 
 @dashboard_bp.get("/api/reporting/export")
+@require_roles(*CASE_REPORT_ROLES)
 def export_reporting_csv():
     """Exports alert or case records using the selected report scope."""
-    current_usr = get_current_user()
-    if current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst":
-        return jsonify({"ok": False, "error": "Akses ditolak: role 'analyst' tidak diizinkan mengakses Reporting."}), 403
     try:
         scope = _parse_reporting_scope()
     except ValueError as exc:
@@ -913,6 +913,7 @@ def export_reporting_csv():
 
 
 @dashboard_bp.get("/api/alerts")
+@require_roles(*ALL_AUTH_ROLES)
 def alerts():
     """Returns alerts stream with options for latest batch or uploaded batches."""
     try:
@@ -1209,11 +1210,9 @@ def _normalize_case_record(c: dict) -> dict:
 
 
 @dashboard_bp.get("/api/cases")
+@require_roles(*CASE_REPORT_ROLES)
 def api_cases():
     """Retrieves list of active case investigations."""
-    current_usr = get_current_user()
-    if current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst":
-        return jsonify({"ok": False, "error": "Akses ditolak: role 'analyst' tidak diizinkan mengakses Case Management."}), 403
     if MYSQL_AVAILABLE:
         try:
             with get_db_cursor(commit=False) as cur:
@@ -1254,11 +1253,9 @@ def api_cases():
 
 
 @dashboard_bp.get("/api/cases/<case_id>")
+@require_roles(*CASE_REPORT_ROLES)
 def api_case_detail(case_id):
     """Returns full investigation case metadata, linked alerts, and recent account transactions."""
-    current_usr = get_current_user()
-    if current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst":
-        return jsonify({"ok": False, "error": "Akses ditolak: role 'analyst' tidak diizinkan mengakses Case Management."}), 403
     if not MYSQL_AVAILABLE:
         return jsonify({"ok": False, "error": "Database tidak tersedia"}), 503
     try:
@@ -1774,6 +1771,7 @@ def update_alert_status(alert_id):
 
 
 @dashboard_bp.get("/api/model-metrics")
+@require_roles(*ALL_AUTH_ROLES)
 def model_metrics():
     """Returns training evaluation metrics (F1, Precision, Recall, AUC)."""
     data = metrics_data()
@@ -1783,6 +1781,7 @@ def model_metrics():
 
 
 @dashboard_bp.get("/api/fraud-metrics")
+@require_roles(*ALL_AUTH_ROLES)
 def fraud_metrics():
     """Returns Fraud Isolation Forest training evaluation metrics."""
     data = fraud_metrics_data()
@@ -1871,17 +1870,26 @@ def _build_critical_accounts_payload(args, max_limit=500):
             has_analyst_filter = bool(analyst_filter and analyst_filter != "ALL" and analyst_filter.lower() != "anyone")
             needs_latest_grouping = has_status_filter or has_analyst_filter
 
+            fraud_row_cond = "UPPER(al.alert_type) = 'FRAUD' OR UPPER(COALESCE(al.detection_type, '')) = 'FRAUD'"
+            aml_row_cond = (
+                "UPPER(al.alert_type) = 'AML' OR UPPER(COALESCE(al.detection_type, '')) = 'AML' "
+                "OR (al.detection_type IS NULL AND UPPER(al.alert_type) != 'FRAUD')"
+            )
+            has_fraud_expr = f"MAX(CASE WHEN {fraud_row_cond} THEN 1 ELSE 0 END) = 1"
+            has_aml_expr = f"MAX(CASE WHEN {aml_row_cond} THEN 1 ELSE 0 END) = 1"
+            alert_type_case_sql = f"""
+                        CASE 
+                            WHEN {has_fraud_expr} AND {has_aml_expr} THEN 'FRAUD & AML'
+                            WHEN {has_fraud_expr} THEN 'FRAUD'
+                            ELSE 'AML'
+                        END AS alert_type
+            """
+
             having_clauses = []
             if type_filter == "FRAUD":
-                if needs_latest_grouping:
-                    having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' OR al.detection_type = 'FRAUD' THEN 1 ELSE 0 END) = 1")
-                else:
-                    having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' THEN 1 ELSE 0 END) = 1")
+                having_clauses.append(has_fraud_expr)
             elif type_filter == "AML":
-                if needs_latest_grouping:
-                    having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) = 'AML' OR (al.detection_type = 'AML' OR (al.detection_type IS NULL AND UPPER(al.alert_type) != 'FRAUD')) THEN 1 ELSE 0 END) = 1")
-                else:
-                    having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) != 'FRAUD' THEN 1 ELSE 0 END) = 1")
+                having_clauses.append(has_aml_expr)
 
             latest_status_expr = "(ARRAY_AGG(al.status ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
             latest_assignee_expr = "(ARRAY_AGG(COALESCE(NULLIF(al.assignee, ''), 'Unassigned') ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
@@ -1950,12 +1958,7 @@ def _build_critical_accounts_payload(args, max_limit=500):
                 query_sql = f"""
                     SELECT 
                         al.account_id,
-                        CASE 
-                            WHEN MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' OR al.detection_type = 'FRAUD' THEN 1 ELSE 0 END) = 1 
-                             AND MAX(CASE WHEN UPPER(al.alert_type) = 'AML' OR (al.detection_type = 'AML' OR (al.detection_type IS NULL AND UPPER(al.alert_type) != 'FRAUD')) THEN 1 ELSE 0 END) = 1 THEN 'FRAUD & AML'
-                            WHEN MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' OR al.detection_type = 'FRAUD' THEN 1 ELSE 0 END) = 1 THEN 'FRAUD'
-                            ELSE 'AML'
-                        END AS alert_type,
+                        {alert_type_case_sql},
                         CASE MAX(CASE UPPER(al.priority)
                             WHEN 'CRITICAL' THEN 4
                             WHEN 'HIGH' THEN 3
@@ -1988,12 +1991,7 @@ def _build_critical_accounts_payload(args, max_limit=500):
                 query_sql = f"""
                     SELECT 
                         al.account_id,
-                        CASE 
-                            WHEN MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' THEN 1 ELSE 0 END) = 1 
-                             AND MAX(CASE WHEN UPPER(al.alert_type) != 'FRAUD' THEN 1 ELSE 0 END) = 1 THEN 'FRAUD & AML'
-                            WHEN MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' THEN 1 ELSE 0 END) = 1 THEN 'FRAUD'
-                            ELSE 'AML'
-                        END AS alert_type,
+                        {alert_type_case_sql},
                         CASE MAX(CASE UPPER(al.priority)
                             WHEN 'CRITICAL' THEN 4
                             WHEN 'HIGH' THEN 3
@@ -2128,6 +2126,7 @@ def _build_critical_accounts_payload(args, max_limit=500):
 
 @dashboard_bp.get("/api/alerts/critical-accounts")
 @dashboard_bp.get("/api/alerts/accounts")
+@require_roles(*ALL_AUTH_ROLES)
 def critical_accounts():
     """Aggregates accounts with alerts, optionally filtered by priority."""
     if not MYSQL_AVAILABLE:
@@ -2140,6 +2139,7 @@ def critical_accounts():
 
 
 @dashboard_bp.get("/api/alerts/critical-accounts/export")
+@require_roles(*ALL_AUTH_ROLES)
 def export_critical_accounts():
     """Exports Incoming Alert Records matching active filters as CSV."""
     if not MYSQL_AVAILABLE:
@@ -2327,6 +2327,7 @@ def _build_adaptive_pattern_periods(cur, account_id: str, alerts_list: list, req
 
 
 @dashboard_bp.get("/api/accounts/<account_id>/detail")
+@require_roles(*ALL_AUTH_ROLES)
 def api_account_detail(account_id):
     """Returns detailed profile, alerts, patterns, and transactions for an account."""
     if not MYSQL_AVAILABLE:
@@ -2581,17 +2582,23 @@ def api_account_detail(account_id):
                 if "amount_idr" in t and t["amount_idr"] is not None:
                     t["amount_idr"] = float(t["amount_idr"])
 
-            cur.execute("""
-                SELECT *
-                FROM investigations
-                WHERE account_id = %s
-                ORDER BY created_at DESC, updated_at DESC
-            """, (account_id,))
-            existing_cases = [_normalize_case_record(ec) for ec in (cur.fetchall() or [])]
-            active_case = None
-            for ec in existing_cases:
-                if not active_case and str(ec.get("status") or "").upper() not in ("CLOSED", "REJECTED"):
-                    active_case = ec
+            current_usr = get_current_user()
+            is_analyst = bool(current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst")
+            if is_analyst:
+                existing_cases = []
+                active_case = None
+            else:
+                cur.execute("""
+                    SELECT *
+                    FROM investigations
+                    WHERE account_id = %s
+                    ORDER BY created_at DESC, updated_at DESC
+                """, (account_id,))
+                existing_cases = [_normalize_case_record(ec) for ec in (cur.fetchall() or [])]
+                active_case = None
+                for ec in existing_cases:
+                    if not active_case and str(ec.get("status") or "").upper() not in ("CLOSED", "REJECTED"):
+                        active_case = ec
 
             return jsonify(serialize_db_record({
                 "ok": True,
