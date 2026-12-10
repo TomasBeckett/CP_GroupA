@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Any, Dict, Generator, List, Optional
+import os
+import queue
+import threading
+import time
+from typing import Any, Dict, Generator, List, Optional, Tuple
 
 from backend.config.settings import (
     DATABASE_URL,
@@ -78,20 +82,110 @@ def get_raw_connection(include_db: bool = True) -> Any:
         return conn
 
 
+_DEFAULT_GET_RAW_CONNECTION = get_raw_connection
+_POOL_MAX_SIZE = max(1, int(os.getenv("FCIP_DB_POOL_MAX", "10")))
+_POOL_IDLE_PING_SECONDS = 30.0
+_POOL_LOCK = threading.Lock()
+_DB_POOL: Optional[queue.LifoQueue[Tuple[Any, float]]] = None
+
+
+def _get_pool() -> queue.LifoQueue[Tuple[Any, float]]:
+    global _DB_POOL
+    if _DB_POOL is None:
+        with _POOL_LOCK:
+            if _DB_POOL is None:
+                _DB_POOL = queue.LifoQueue(maxsize=_POOL_MAX_SIZE)
+    return _DB_POOL
+
+
+def _is_conn_alive(conn: Any, last_used: float) -> bool:
+    try:
+        if getattr(conn, "closed", 0):
+            return False
+        if time.monotonic() - last_used > _POOL_IDLE_PING_SECONDS:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+            conn.rollback()
+        return True
+    except Exception:
+        return False
+
+
+def _acquire_pooled_connection() -> Tuple[Any, bool]:
+    """Acquire a connection from the pool, or fall back to raw if mocked."""
+    if get_raw_connection is not _DEFAULT_GET_RAW_CONNECTION:
+        return get_raw_connection(include_db=True), False
+
+    pool = _get_pool()
+    while True:
+        try:
+            conn, last_used = pool.get_nowait()
+        except queue.Empty:
+            return get_raw_connection(include_db=True), True
+
+        if _is_conn_alive(conn, last_used):
+            return conn, True
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _release_pooled_connection(conn: Any, from_pool: bool, broken: bool = False) -> None:
+    if not from_pool or broken or getattr(conn, "closed", 0):
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return
+
+    pool = _get_pool()
+    try:
+        pool.put_nowait((conn, time.monotonic()))
+    except queue.Full:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def close_db_pool() -> None:
+    """Close all idle pooled database connections."""
+    global _DB_POOL
+    if _DB_POOL is None:
+        return
+    while True:
+        try:
+            conn, _ = _DB_POOL.get_nowait()
+        except queue.Empty:
+            break
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @contextmanager
 def get_db_cursor(commit: bool = False) -> Generator[Any, None, None]:
-    """Context manager for obtaining a PostgreSQL dict cursor with automatic rollback/commit."""
-    conn = get_raw_connection(include_db=True)
+    """Context manager for obtaining a pooled PostgreSQL dict cursor with automatic rollback/commit."""
+    conn, from_pool = _acquire_pooled_connection()
+    broken = False
     try:
         with conn.cursor() as cur:
             yield cur
         if commit:
             conn.commit()
+        elif from_pool:
+            conn.rollback()
     except Exception:
-        conn.rollback()
+        broken = True
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         raise
     finally:
-        conn.close()
+        _release_pooled_connection(conn, from_pool=from_pool, broken=broken)
 
 
 def query_all(sql: str, params: Optional[tuple | list | dict] = None) -> List[Dict[str, Any]]:
@@ -166,13 +260,11 @@ def fetch_rows_by_ids(
 def check_connection() -> Dict[str, Any]:
     """Check Supabase PostgreSQL connectivity and database existence."""
     try:
-        conn = get_raw_connection(include_db=True)
-        with conn.cursor() as cur:
+        with get_db_cursor(commit=False) as cur:
             cur.execute("SELECT version() AS ver")
             version = cur.fetchone()["ver"]
             cur.execute("SELECT 1 AS ok FROM pg_database WHERE datname = %s", (DB_NAME,))
             db_exists = bool(cur.fetchone())
-        conn.close()
         return {
             "ok": True,
             "host": DB_HOST,
