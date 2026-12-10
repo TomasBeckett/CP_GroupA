@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -34,6 +35,11 @@ from backend.config.paths import (
     MERCHANT_FILE,
 )
 from backend.services.ml_service import get_model, get_models, load_scored
+from backend.services.training_data import (
+    HISTORY_FEATURE_COLUMNS,
+    compute_batch_history_features,
+    fetch_reference_tables_from_db,
+)
 from backend.utils.db import get_db_cursor
 
 _REF_DATA: Optional[Dict[str, pd.DataFrame]] = None
@@ -82,8 +88,7 @@ def get_ref_data() -> Dict[str, pd.DataFrame]:
     return _REF_DATA
 
 
-def read_registry() -> List[Dict[str, Any]]:
-    """Read dataset registry json."""
+def _read_local_registry() -> List[Dict[str, Any]]:
     if not REGISTRY_PATH.exists():
         return []
     try:
@@ -93,14 +98,91 @@ def read_registry() -> List[Dict[str, Any]]:
         return []
 
 
+def read_registry() -> List[Dict[str, Any]]:
+    """Read dataset registry from PostgreSQL upload_batches with local JSON fallback."""
+    rows: List[Dict[str, Any]] = []
+    seen_ids = set()
+
+    try:
+        from backend.config.settings import MYSQL_AVAILABLE
+
+        if MYSQL_AVAILABLE:
+            with get_db_cursor(commit=False) as cur:
+                cur.execute(
+                    """
+                    SELECT batch_id, filename, dataset_name, total_rows, status,
+                           upload_type, user_id, files_summary, created_at,
+                           fraud_status, aml_status, overall_status,
+                           received_rows, quarantined_rows, quarantine_summary
+                    FROM public.upload_batches
+                    ORDER BY created_at DESC
+                    LIMIT 100
+                    """
+                )
+                for row in cur.fetchall() or []:
+                    batch_id = str(row.get("batch_id") or "")
+                    if not batch_id:
+                        continue
+                    seen_ids.add(batch_id)
+                    upload_type = str(row.get("upload_type") or "AML").upper()
+                    status = str(row.get("overall_status") or row.get("status") or "COMPLETED").upper()
+                    quarantined_cnt = int(row.get("quarantined_rows") or 0)
+                    files_raw = row.get("files_summary")
+                    total_files = 1
+                    if isinstance(files_raw, str) and files_raw.strip().startswith("["):
+                        try:
+                            total_files = max(1, len(json.loads(files_raw)))
+                        except Exception:
+                            total_files = 5 if upload_type in {"DUAL", "FRAUD"} else 1
+                    elif upload_type in {"DUAL", "FRAUD"}:
+                        total_files = 5
+                    created_val = row.get("created_at")
+                    uploaded_at = created_val.isoformat() if hasattr(created_val, "isoformat") else str(created_val or "")
+                    rows.append({
+                        "dataset_id": batch_id,
+                        "upload_id": batch_id,
+                        "dataset_name": row.get("dataset_name") or row.get("filename") or batch_id,
+                        "dataset_type": upload_type,
+                        "category": upload_type,
+                        "filename": row.get("filename") or batch_id,
+                        "total_files": total_files,
+                        "rows": int(row.get("total_rows") or 0),
+                        "accepted_rows": int(row.get("total_rows") or 0),
+                        "received_rows": int(row.get("received_rows") or row.get("total_rows") or 0),
+                        "quarantined_rows": quarantined_cnt,
+                        "quality_summary": row.get("quarantine_summary") or {},
+                        "quarantine_filename": f"{batch_id}_quarantine.csv" if quarantined_cnt > 0 else None,
+                        "quarantine_url": f"/api/datasets/{batch_id}/quarantine" if quarantined_cnt > 0 else None,
+                        "uploaded_at": uploaded_at,
+                        "user_id": row.get("user_id") or "Admin",
+                        "processing_status": status,
+                        "aml_status": str(row.get("aml_status") or status).upper(),
+                        "fraud_status": str(row.get("fraud_status") or status).upper(),
+                    })
+    except Exception:
+        pass
+
+    if not os.getenv("VERCEL") or not rows:
+        for item in _read_local_registry():
+            did = str(item.get("dataset_id") or item.get("upload_id") or "")
+            if did and did not in seen_ids:
+                seen_ids.add(did)
+                rows.append(item)
+    return rows
+
+
 def write_registry(rows: List[Dict[str, Any]]) -> None:
-    """Save dataset registry to json."""
+    """Save dataset registry locally when persistent filesystem is available."""
+    if os.getenv("VERCEL"):
+        return
     STAGING_DIR.mkdir(parents=True, exist_ok=True)
     REGISTRY_PATH.write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def persist_scored_upload(new_scored: pd.DataFrame) -> None:
-    """Prepend newly scored rows to the dashboard's scored-transaction dataset."""
+    """Prepend newly scored rows to the local scored-transaction CSV outside ephemeral serverless."""
+    if os.getenv("VERCEL"):
+        return
     try:
         existing_df = load_scored()
     except FileNotFoundError:
@@ -118,8 +200,27 @@ def persist_scored_upload(new_scored: pd.DataFrame) -> None:
 
 
 def update_dataset_registry(dataset_id: str, **updates: Any) -> None:
-    """Update fields for a specific dataset ID in the registry."""
-    registry = read_registry()
+    """Update fields for a specific dataset ID in PostgreSQL and local registry."""
+    try:
+        from backend.config.settings import MYSQL_AVAILABLE
+
+        if MYSQL_AVAILABLE and "processing_status" in updates:
+            new_status = str(updates["processing_status"]).upper()
+            with get_db_cursor(commit=True) as cur:
+                cur.execute(
+                    """
+                    UPDATE public.upload_batches
+                    SET status = %s,
+                        overall_status = %s,
+                        processed_at = COALESCE(processed_at, NOW())
+                    WHERE batch_id = %s
+                    """,
+                    (new_status, new_status, dataset_id),
+                )
+    except Exception:
+        pass
+
+    registry = _read_local_registry()
     for item in registry:
         if item.get("dataset_id") == dataset_id:
             item.update(updates)
@@ -132,6 +233,7 @@ def score_and_integrate_dataset(
     dataset_id: Optional[str] = None,
     dataset_name: Optional[str] = None,
     persist: bool = True,
+    ref_frames: Optional[Dict[str, pd.DataFrame]] = None,
 ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """Processes features, predicts risk with Random Forest, and prepends to the scored dataset."""
     model, load_error, aml_model, _ = get_models()
@@ -192,38 +294,67 @@ def score_and_integrate_dataset(
     upload["log_amount_idr"] = np.log1p(upload["amount_idr"].clip(lower=0))
 
     already_has_features = all(f in upload.columns for f in FEATURES)
-    if aml_model is not None:
+    if model is None and aml_model is not None:
         # AML inference uses transaction-level fields and does not depend on
         # the optional reference tables used by the legacy FCIP model.
         feat_df = None
     elif already_has_features:
         feat_df = upload.copy()
     else:
-        ref = get_ref_data()
-        accounts = ref.get("accounts", pd.DataFrame())
-        customers = ref.get("customers", pd.DataFrame())
-        devices = ref.get("devices", pd.DataFrame())
-        merchants = ref.get("merchants", pd.DataFrame())
+        supplied = ref_frames or {}
+        db_ref = fetch_reference_tables_from_db(upload)
+        accounts = supplied.get("account") if supplied.get("account") is not None and not supplied["account"].empty else db_ref.get("accounts", pd.DataFrame())
+        customers = supplied.get("customer") if supplied.get("customer") is not None and not supplied["customer"].empty else db_ref.get("customers", pd.DataFrame())
+        devices = supplied.get("device") if supplied.get("device") is not None and not supplied["device"].empty else db_ref.get("devices", pd.DataFrame())
+        merchants = supplied.get("merchant") if supplied.get("merchant") is not None and not supplied["merchant"].empty else db_ref.get("merchants", pd.DataFrame())
+
+        if accounts.empty or customers.empty or devices.empty or merchants.empty:
+            fallback_ref = get_ref_data()
+            if accounts.empty:
+                accounts = fallback_ref.get("accounts", pd.DataFrame())
+            if customers.empty:
+                customers = fallback_ref.get("customers", pd.DataFrame())
+            if devices.empty:
+                devices = fallback_ref.get("devices", pd.DataFrame())
+            if merchants.empty:
+                merchants = fallback_ref.get("merchants", pd.DataFrame())
 
         acct_cols = ["account_id", "customer_id", "owner_type", "account_type", "currency", "opened_date"]
-        tx = upload.merge(
-            accounts[[c for c in acct_cols if c in accounts.columns]],
-            on="account_id",
-            how="left",
-            suffixes=("", "_account"),
-        )
+        if not accounts.empty and "account_id" in accounts.columns:
+            tx = upload.merge(
+                accounts[[c for c in acct_cols if c in accounts.columns]].drop_duplicates(subset=["account_id"]),
+                on="account_id",
+                how="left",
+                suffixes=("", "_account"),
+            )
+        else:
+            tx = upload.copy()
+
         cust_cols = [
             "customer_id", "occupation", "income_band", "nationality",
             "kyc_status", "customer_status", "kyc_completeness_score", "onboarding_date"
         ]
-        tx = tx.merge(
-            customers[[c for c in cust_cols if c in customers.columns]],
-            on="customer_id",
-            how="left",
-            suffixes=("", "_customer"),
-        )
-        tx = tx.merge(devices, on="device_id", how="left", suffixes=("", "_device"))
-        tx = tx.merge(merchants, on="merchant_id", how="left", suffixes=("", "_merchant"))
+        if not customers.empty and "customer_id" in customers.columns and "customer_id" in tx.columns:
+            tx = tx.merge(
+                customers[[c for c in cust_cols if c in customers.columns]].drop_duplicates(subset=["customer_id"]),
+                on="customer_id",
+                how="left",
+                suffixes=("", "_customer"),
+            )
+        if not devices.empty and "device_id" in devices.columns and "device_id" in tx.columns:
+            tx = tx.merge(
+                devices.drop_duplicates(subset=["device_id"]),
+                on="device_id",
+                how="left",
+                suffixes=("", "_device"),
+            )
+        if not merchants.empty and "merchant_id" in merchants.columns and "merchant_id" in tx.columns:
+            tx = tx.merge(
+                merchants.drop_duplicates(subset=["merchant_id"]),
+                on="merchant_id",
+                how="left",
+                suffixes=("", "_merchant"),
+            )
 
         opened = pd.to_datetime(tx.get("opened_date"), errors="coerce")
         onboarding = pd.to_datetime(tx.get("onboarding_date"), errors="coerce")
@@ -240,13 +371,8 @@ def score_and_integrate_dataset(
         tx["device_seen_before_tx"] = ((first_seen.notna()) & (first_seen <= tx["_tx_time"])).astype(float)
         tx["merchant_opened_before_tx"] = ((merchant_onboarded.notna()) & (merchant_onboarded <= tx["_tx_time"])).astype(float)
 
-        for h in [
-            "prior_tx_count_1h", "prior_tx_count_24h", "prior_amount_idr_1h",
-            "prior_amount_idr_24h", "prior_in_amount_idr_24h", "prior_out_amount_idr_24h",
-            "minutes_since_previous_tx"
-        ]:
-            if h not in tx.columns:
-                tx[h] = 0.0
+        if not all(h in tx.columns for h in HISTORY_FEATURE_COLUMNS):
+            tx = compute_batch_history_features(tx)
 
         mapping = {
             "direction": "direction", "currency_original": "currency_original", "channel": "channel",
@@ -280,7 +406,7 @@ def score_and_integrate_dataset(
             else:
                 feat_df[col] = np.nan
 
-    if aml_model is not None:
+    if model is None and aml_model is not None:
         aml_X = prepare_aml_features(upload)
         model_features = getattr(aml_model, "feature_names_in_", None)
         if model_features is not None:
@@ -288,10 +414,14 @@ def score_and_integrate_dataset(
         aml_classes = list(aml_model.classes_)
         aml_susp_idx = aml_classes.index(1) if 1 in aml_classes else aml_classes.index(np.int64(1))
         probabilities = aml_model.predict_proba(aml_X)[:, aml_susp_idx]
-    else:
+        decision_threshold = float(getattr(aml_model, "decision_threshold_", 0.5))
+    elif model is not None:
         classes = list(model.classes_)
         suspicious_idx = classes.index(1) if 1 in classes else classes.index(np.int64(1))
         probabilities = model.predict_proba(feat_df[FEATURES])[:, suspicious_idx]
+        decision_threshold = float(getattr(model, "decision_threshold_", 0.5))
+    else:
+        raise ValueError("Model AML v3 dan model legacy tidak tersedia.")
 
     def text_column(column: str, default: str) -> pd.Series:
         values = upload[column] if column in upload.columns else pd.Series(default, index=upload.index)
@@ -310,7 +440,9 @@ def score_and_integrate_dataset(
     new_scored = pd.DataFrame({
         "transaction_id": upload["transaction_id"].astype(str),
         "account_id": upload["account_id"].astype(str),
+        "customer_id": upload["customer_id"].astype("string") if "customer_id" in upload.columns else pd.Series(pd.NA, index=upload.index, dtype="string"),
         "merchant_id": upload["merchant_id"].astype(str),
+        "counterparty_id": upload["counterparty_id"].astype("string") if "counterparty_id" in upload.columns else pd.Series(pd.NA, index=upload.index, dtype="string"),
         "device_id": upload["device_id"].astype("string"),
         "transaction_time": upload["_tx_time"].dt.strftime("%Y-%m-%d %H:%M:%S"),
         "amount_idr": upload["amount_idr"],
@@ -322,7 +454,7 @@ def score_and_integrate_dataset(
         "risk_score": probabilities,
         "risk_percent": np.round(probabilities * 100, 2),
         "risk_level": [compute_risk_level(s) for s in probabilities],
-        "prediction": np.where(probabilities >= 0.5, "SUSPICIOUS", "NORMAL"),
+        "prediction": np.where(probabilities >= decision_threshold, "SUSPICIOUS", "NORMAL"),
         "is_edge_case": source_label_val.str.upper().eq("EDGE_CASE"),
         "is_heldout_test_period": False,
         "is_uploaded": True,
