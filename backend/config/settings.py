@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os
+import secrets
 from dotenv import load_dotenv
 from .paths import PROJECT_ROOT
 
@@ -20,7 +21,15 @@ DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_SSLMODE = os.getenv("DB_SSLMODE", "require")
 
-SECRET_KEY = os.getenv("SECRET_KEY", "fcip-secret-token-key-2026-indonesia")
+_INSECURE_DEFAULT_SECRET = "fcip-secret-token-key-2026-indonesia"
+_raw_secret = os.getenv("SECRET_KEY", "").strip()
+if not _raw_secret or _raw_secret == _INSECURE_DEFAULT_SECRET:
+    if os.getenv("FCIP_ENV", "").strip().lower() == "production" or os.getenv("VERCEL"):
+        raise RuntimeError("SECRET_KEY environment variable must be configured with a strong secret in production.")
+    SECRET_KEY = secrets.token_hex(32)
+else:
+    SECRET_KEY = _raw_secret
+
 AUTH_MODE = os.getenv("AUTH_MODE", "local_jwt")
 MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", str(50 * 1024 * 1024)))  # 50 MB
 
