@@ -22,7 +22,7 @@ DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_SSLMODE = os.getenv("DB_SSLMODE", "require")
 
-SECRET_KEY = os.getenv("SECRET_KEY", "fcip-secret-token-key-2026-indonesia")
+from backend.config.settings import SECRET_KEY  # noqa: F401
 AUTH_MODE = os.getenv("AUTH_MODE", "local_jwt")
 MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", str(50 * 1024 * 1024)))
 
