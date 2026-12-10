@@ -33,6 +33,7 @@ wheels/
 # Environment & Secrets
 .env
 !.env.example
+.env.supabase
 
 # Temporary and log files
 *.log
