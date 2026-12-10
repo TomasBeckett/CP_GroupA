@@ -6,11 +6,14 @@ scoring and integration into the alerts stream, as well as test dummy generation
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from io import BytesIO
+from io import BytesIO, StringIO
+import json
+import os
 from pathlib import Path
 import re
 import uuid
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
+import numpy as np
 import pandas as pd
 
 from backend.config.paths import STAGING_DIR
@@ -26,8 +29,71 @@ from backend.services.dataset_service import (
     update_dataset_registry,
     write_registry,
 )
+from backend.services.entity_resolution import resolve_entities
+from backend.services.party_risk import aggregate_party_risk, build_transaction_graph
+from backend.services.demo_compliance import (
+    DEMO_WATCHLIST,
+    screen_demo_name,
+    summarize_score_distribution,
+)
+from backend.services.auth_service import require_roles
 
 dataset_bp = Blueprint("dataset_bp", __name__)
+DEMO_READ_ROLES = ("admin", "analyst", "supervisor", "investigator", "auditor")
+OPS_WRITE_ROLES = ("admin", "analyst", "supervisor", "data_engineer")
+OPS_READ_ROLES = (*OPS_WRITE_ROLES, "investigator", "auditor")
+
+
+def _partition_transaction_quality(
+    frame: pd.DataFrame,
+    time_col: str,
+    amount_col: str,
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, int]]:
+    """Separate rows with invalid values or duplicate transaction IDs."""
+    parsed_time = pd.to_datetime(frame[time_col], errors="coerce", utc=True)
+    invalid_time = parsed_time.isna()
+    amounts = pd.to_numeric(frame[amount_col], errors="coerce")
+    amount_values = amounts.to_numpy(dtype=float, na_value=np.nan)
+    invalid_amount = ~np.isfinite(amount_values)
+    negative_amount = pd.Series(amount_values < 0, index=frame.index)
+
+    reasons = pd.Series("", index=frame.index, dtype="object")
+
+    def append_reason(mask: pd.Series, label: str) -> None:
+        reasons.loc[mask] = reasons.loc[mask].map(
+            lambda current: f"{current}; {label}" if current else label
+        )
+
+    for mask, label in [
+        (invalid_time, "invalid_datetime"),
+        (pd.Series(invalid_amount, index=frame.index), "invalid_amount"),
+        (negative_amount, "negative_amount"),
+    ]:
+        append_reason(mask, label)
+
+    duplicate_ids = pd.Series(False, index=frame.index)
+    missing_ids = pd.Series(False, index=frame.index)
+    if "transaction_id" in frame.columns:
+        transaction_ids = frame["transaction_id"].astype("string").str.strip()
+        missing_ids = transaction_ids.isna() | transaction_ids.eq("")
+        has_id = ~missing_ids
+        duplicate_ids = has_id & transaction_ids.duplicated(keep="first")
+        append_reason(missing_ids, "missing_transaction_id")
+        append_reason(duplicate_ids, "duplicate_transaction_id")
+
+    quarantine_mask = reasons.ne("")
+    quarantined = frame.loc[quarantine_mask].copy()
+    quarantined.insert(0, "quarantine_reason", reasons.loc[quarantine_mask])
+    accepted = frame.loc[~quarantine_mask].copy()
+    summary = {
+        "invalid_datetime": int(invalid_time.sum()),
+        "invalid_amount": int(pd.Series(invalid_amount, index=frame.index).sum()),
+        "negative_amount": int(negative_amount.sum()),
+        "missing_transaction_id": int(missing_ids.sum()),
+        "duplicate_transaction_id": int(duplicate_ids.sum()),
+        "quarantined_rows": int(quarantine_mask.sum()),
+    }
+    return accepted, quarantined, summary
 
 
 def _read_upload_frames(uploads, type_overrides=None):
@@ -73,6 +139,18 @@ def _read_upload_frames(uploads, type_overrides=None):
             return None, None, f"Lebih dari satu file jenis '{dataset_type}' dipilih.", 400
 
         validation = validate_single_frame(frame, dataset_type)
+        if dataset_type == "transaction":
+            row_quality_errors = [
+                message for message in validation["errors"]
+                if message.startswith("Terdapat ")
+            ]
+            if row_quality_errors:
+                validation["errors"] = [
+                    message for message in validation["errors"]
+                    if message not in row_quality_errors
+                ]
+                validation["warnings"].extend(row_quality_errors)
+                validation["ok"] = not validation["errors"]
         frames[dataset_type] = frame
         files.append({
             "filename": upload.filename,
@@ -86,6 +164,7 @@ def _read_upload_frames(uploads, type_overrides=None):
 
 
 @dataset_bp.get("/api/datasets")
+@require_roles(*OPS_READ_ROLES)
 def list_datasets():
     """Lists staged uploads in the registry."""
     return jsonify({"ok": True, "datasets": read_registry()})
@@ -94,6 +173,7 @@ def list_datasets():
 @dataset_bp.get("/api/datasets/recent")
 @dataset_bp.get("/api/data-operations/recent-datasets")
 @dataset_bp.get("/api/datasets/active")
+@require_roles(*OPS_READ_ROLES)
 def recent_datasets():
     """Returns recent fraud and AML datasets from staging registry and MariaDB upload_batches."""
     category = (request.args.get("category") or "").strip().lower()
@@ -117,7 +197,7 @@ def recent_datasets():
             "file_count": int(file_count or 1),
             "upload_date": str(upload_date or "")[:19].replace("T", " "),
             "processing_status": status,
-            "selectable": status == "COMPLETED",
+            "selectable": status in {"COMPLETED", "PARTIAL", "PARTIAL_QUARANTINE"},
             "is_latest": False,
             "is_new": False,
         }
@@ -202,6 +282,7 @@ def recent_datasets():
 
 
 @dataset_bp.get("/api/datasets/history")
+@require_roles(*OPS_READ_ROLES)
 def dataset_history():
     """Returns uploaded dataset registry entries in the shape used by the history table."""
     batches = []
@@ -244,7 +325,248 @@ def dataset_history():
     return jsonify({"ok": True, "batches": batches})
 
 
+@dataset_bp.get("/api/datasets/<dataset_id>/quarantine")
+@require_roles("admin", "analyst", "supervisor")
+def download_quarantine(dataset_id):
+    """Download a staged CSV containing quarantined rows and reason codes."""
+    entry = next(
+        (item for item in read_registry() if item.get("dataset_id") == dataset_id),
+        None,
+    )
+    filename = (
+        entry.get("quarantine_filename")
+        if entry is not None
+        else f"{dataset_id}_quarantine.csv"
+    )
+    if not isinstance(filename, str) or not filename or Path(filename).name != filename:
+        return jsonify({"ok": False, "error": "Dataset ini tidak memiliki file karantina."}), 404
+
+    quarantine_path = STAGING_DIR / filename
+    if not os.getenv("VERCEL") and quarantine_path.is_file():
+        return send_file(
+            quarantine_path,
+            mimetype="text/csv",
+            as_attachment=True,
+            download_name=filename,
+        )
+
+    try:
+        from backend.utils.db import get_db_cursor
+
+        with get_db_cursor(commit=False) as cursor:
+            cursor.execute(
+                """
+                SELECT row_number, quarantine_reason, row_data
+                FROM public.quarantined_upload_rows
+                WHERE batch_id = %s
+                ORDER BY row_number
+                """,
+                (dataset_id,),
+            )
+            rows = cursor.fetchall()
+    except Exception:
+        return jsonify({
+            "ok": False,
+            "error": "File karantina tidak tersedia di staging atau Supabase.",
+            "migration": "Pastikan database/migrations/002_monitoring_rules.sql sudah dijalankan.",
+        }), 503
+    if not rows:
+        return jsonify({"ok": False, "error": "Dataset ini tidak memiliki file karantina."}), 404
+
+    records = []
+    for row in rows:
+        row_data = row.get("row_data") or {}
+        record = json.loads(row_data) if isinstance(row_data, str) else dict(row_data)
+        record["quarantine_reason"] = row.get("quarantine_reason")
+        record["source_row_number"] = row.get("row_number")
+        records.append(record)
+    csv_buffer = StringIO()
+    pd.DataFrame(records).to_csv(csv_buffer, index=False)
+    return send_file(
+        BytesIO(csv_buffer.getvalue().encode("utf-8")),
+        mimetype="text/csv",
+        as_attachment=True,
+        download_name=f"{dataset_id}_quarantine.csv",
+    )
+
+
+@dataset_bp.post("/api/entities/resolve")
+@require_roles(*DEMO_READ_ROLES)
+def resolve_entity_records():
+    """Resolve synthetic/demo customer records using exact identity attributes."""
+    payload = request.get_json(silent=True) or {}
+    records = payload.get("customers")
+    if not isinstance(records, list) or not records:
+        return jsonify({"ok": False, "error": "customers harus berupa array berisi record."}), 400
+    if len(records) > 10000:
+        return jsonify({"ok": False, "error": "Maksimal 10.000 record per permintaan."}), 413
+    if any(not isinstance(record, dict) for record in records):
+        return jsonify({"ok": False, "error": "Setiap record customers harus berupa objek."}), 400
+
+    entities = resolve_entities(records)
+    persistable = [
+        (row["resolved_entity_id"], str(row["customer_id"]).strip())
+        for row in entities
+        if row.get("customer_id") not in (None, "")
+    ]
+    persisted_customer_records = 0
+    if persistable:
+        try:
+            from backend.utils.db import get_db_cursor
+
+            with get_db_cursor(commit=True) as cursor:
+                for start in range(0, len(persistable), 500):
+                    chunk = persistable[start:start + 500]
+                    values_sql = ",".join(["(%s, %s)"] * len(chunk))
+                    parameters = [value for row in chunk for value in row]
+                    cursor.execute(
+                        f"""
+                        UPDATE public.customers AS customer
+                        SET resolved_entity_id = mapping.entity_id
+                        FROM (VALUES {values_sql}) AS mapping(entity_id, customer_id)
+                        WHERE customer.customer_id = mapping.customer_id
+                        """,
+                        parameters,
+                    )
+                    persisted_customer_records += max(int(cursor.rowcount), 0)
+        except Exception as exc:
+            return jsonify({
+                "ok": False,
+                "error": f"Gagal menyimpan resolved_entity_id ke Supabase: {type(exc).__name__}.",
+            }), 503
+
+    return jsonify({
+        "ok": True,
+        "demo_only": True,
+        "algorithm": "exact national ID, email, or phone+name+date-of-birth",
+        "record_count": len(entities),
+        "matched_records": sum(row["resolution_status"] == "MATCHED" for row in entities),
+        "unique_records": sum(row["resolution_status"] == "UNIQUE" for row in entities),
+        "unresolved_records": sum(row["resolution_status"] == "UNRESOLVED" for row in entities),
+        "updated_customer_records": persisted_customer_records,
+        "entities": entities,
+    })
+
+
+@dataset_bp.get("/api/party-risk/<party_type>")
+@require_roles(*DEMO_READ_ROLES)
+def get_party_risk(party_type):
+    """Return indicative customer or merchant risk aggregates from scored data."""
+    normalized_type = party_type.strip().lower()
+    if normalized_type not in {"customer", "merchant"}:
+        return jsonify({"ok": False, "error": "party_type harus customer atau merchant."}), 400
+    try:
+        from backend.services.party_risk import load_latest_scored_transactions
+
+        scored, batch_id, truncated = load_latest_scored_transactions(
+            request.args.get("upload_id", "").strip() or None
+        )
+        if request.args.get("upload_id") and batch_id is None:
+            return jsonify({"ok": False, "error": "Batch tidak ditemukan di Supabase."}), 404
+        result = aggregate_party_risk(
+            scored,
+            normalized_type,
+        )
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Gagal menghitung party risk: {exc}"}), 503
+
+    return jsonify({
+        "ok": True,
+        "demo_only": True,
+        "evaluation_note": "Skor berbasis output model yang dilatih dengan data sintetis; bukan validasi risiko pihak pada data produksi.",
+        "source": "Supabase PostgreSQL",
+        "upload_id": batch_id,
+        "analysis_truncated": truncated,
+        **result,
+    })
+
+
+@dataset_bp.get("/api/transaction-graph")
+@require_roles(*DEMO_READ_ROLES)
+def get_transaction_graph():
+    """Return a bounded relationship graph derived from scored transactions."""
+    try:
+        max_edges = int(request.args.get("max_edges", "500"))
+        if not 1 <= max_edges <= 2000:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "max_edges harus antara 1 dan 2000."}), 400
+
+    try:
+        from backend.services.party_risk import load_latest_scored_transactions
+
+        scored, batch_id, truncated = load_latest_scored_transactions(
+            request.args.get("upload_id", "").strip() or None
+        )
+        if request.args.get("upload_id") and batch_id is None:
+            return jsonify({"ok": False, "error": "Batch tidak ditemukan di Supabase."}), 404
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Gagal memuat transaksi berskor: {exc}"}), 503
+
+    return jsonify({
+        "ok": True,
+        "demo_only": True,
+        "source": "Supabase PostgreSQL",
+        "upload_id": batch_id,
+        "analysis_truncated": truncated,
+        "graph": build_transaction_graph(scored, max_edges=max_edges),
+    })
+
+
+@dataset_bp.get("/api/model-monitoring")
+@require_roles(*DEMO_READ_ROLES)
+def get_model_monitoring():
+    """Report current score coverage/distribution, not production drift or accuracy."""
+    try:
+        from backend.services.party_risk import load_latest_scored_transactions
+
+        scored, batch_id, truncated = load_latest_scored_transactions(
+            request.args.get("upload_id", "").strip() or None
+        )
+        result = summarize_score_distribution(scored)
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Gagal menghitung monitoring model: {exc}"}), 503
+    return jsonify({
+        "ok": True,
+        "demo_only": True,
+        "source": "Supabase PostgreSQL",
+        "upload_id": batch_id,
+        "analysis_truncated": truncated,
+        **result,
+    })
+
+
+@dataset_bp.get("/api/screening/watchlist")
+@require_roles(*DEMO_READ_ROLES)
+def get_demo_watchlist():
+    """Expose the synthetic-only demo watchlist and its provenance."""
+    return jsonify({
+        "ok": True,
+        "demo_only": True,
+        "source": "SYNTHETIC DEMO DATA",
+        "records": DEMO_WATCHLIST,
+    })
+
+
+@dataset_bp.post("/api/screening")
+@require_roles(*DEMO_READ_ROLES)
+def screen_demo_party():
+    """Screen a name against synthetic demo entries; all potential hits need review."""
+    payload = request.get_json(silent=True) or {}
+    name = payload.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"ok": False, "error": "name harus berupa teks yang tidak kosong."}), 400
+    try:
+        threshold = float(payload.get("threshold", 0.78))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "threshold harus berupa angka antara 0 dan 1."}), 400
+    if not 0 <= threshold <= 1:
+        return jsonify({"ok": False, "error": "threshold harus berupa angka antara 0 dan 1."}), 400
+    return jsonify({"ok": True, **screen_demo_name(name.strip(), threshold)})
+
+
 @dataset_bp.post("/api/datasets/detect")
+@require_roles(*OPS_WRITE_ROLES)
 def detect_datasets():
     """Detects transaction and reference datasets before dual AML/Fraud scoring."""
     frames, files, error, status = _read_upload_frames(request.files.getlist("files"))
@@ -279,6 +601,7 @@ def detect_datasets():
             "detected_type": item["dataset_type"],
             "is_valid": item["validation"]["ok"],
             "missing_columns": item["validation"]["errors"],
+            "quality_warnings": item["validation"]["warnings"],
             "row_count": item["row_count"],
         } for item in files],
         "pipeline_mode": pipeline_mode,
@@ -289,6 +612,7 @@ def detect_datasets():
 
 
 @dataset_bp.post("/api/datasets/process")
+@require_roles(*OPS_WRITE_ROLES)
 def process_dataset_endpoint():
     """Triggers backend processor for a staged dataset."""
     payload = request.get_json(silent=True) or {}
@@ -315,6 +639,7 @@ def process_dataset_endpoint():
 
 
 @dataset_bp.post("/api/datasets/upload")
+@require_roles(*OPS_WRITE_ROLES)
 def upload_dataset():
     """Uploads CSV or Excel transaction files, validates them, and scores with ML."""
     current_usr = get_current_user()
@@ -371,12 +696,33 @@ def upload_dataset():
         label_summary = "Tidak ada kolom label"
         label_warning = None
 
-    time_col = "value_datetime_utc" if "value_datetime_utc" in frame.columns else "transaction_time" if "transaction_time" in frame.columns else None
-    dt = pd.to_datetime(frame[time_col], errors="coerce", utc=True) if time_col else pd.Series([pd.Timestamp.now()] * len(frame))
-    amount_col = "amount_idr" if "amount_idr" in frame.columns else "amount" if "amount" in frame.columns else "amount_original"
-    amount = pd.to_numeric(frame[amount_col], errors="coerce")
-    invalid_dt = int(dt.isna().sum())
-    invalid_amount = int(amount.isna().sum())
+    time_col = next(
+        (
+            column
+            for column in (
+                "value_datetime_utc",
+                "transaction_time",
+                "transaction_timestamp",
+                "created_at",
+            )
+            if column in frame.columns
+        ),
+        None,
+    )
+    amount_col = (
+        "amount_idr" if "amount_idr" in frame.columns
+        else "amount" if "amount" in frame.columns
+        else "amount_original"
+    )
+    if time_col is None:
+        return jsonify({"ok": False, "error": "Kolom waktu transaksi tidak ditemukan."}), 400
+    valid_frame, quarantined_frame, quality_summary = _partition_transaction_quality(
+        frame, time_col, amount_col
+    )
+    invalid_dt = quality_summary["invalid_datetime"]
+    invalid_amount = (
+        quality_summary["invalid_amount"] + quality_summary["negative_amount"]
+    )
 
     dataset_name = (request.form.get("dataset_name") or Path(upload.filename).stem).strip()[:80]
     source = (request.form.get("source") or "Upload User").strip()[:120]
@@ -386,14 +732,21 @@ def upload_dataset():
     STAGING_DIR.mkdir(parents=True, exist_ok=True)
     target = STAGING_DIR / stored_name
     target.write_bytes(raw)
+    quarantine_name = None
+    if not quarantined_frame.empty:
+        quarantine_name = f"{Path(stored_name).stem}_quarantine.csv"
+        quarantined_frame.to_csv(STAGING_DIR / quarantine_name, index=False)
 
     scoring_error = None
     scoring_stats = {}
-    try:
-        new_scored, scoring_stats = score_and_integrate_dataset(frame, dataset_id=dataset_id, dataset_name=dataset_name)
-    except Exception as exc:
-        scoring_error = str(exc)
-        print(f"Error scoring upload: {exc}")
+    if not valid_frame.empty:
+        try:
+            new_scored, scoring_stats = score_and_integrate_dataset(
+                valid_frame, dataset_id=dataset_id, dataset_name=dataset_name
+            )
+        except Exception as exc:
+            scoring_error = str(exc)
+            print(f"Error scoring upload: {exc}")
 
     entry = {
         "dataset_id": dataset_id,
@@ -406,11 +759,24 @@ def upload_dataset():
         "label_summary": label_summary,
         "invalid_datetime_rows": invalid_dt,
         "invalid_amount_rows": invalid_amount,
+        "accepted_rows": int(len(valid_frame)),
+        "quarantined_rows": int(len(quarantined_frame)),
+        "quarantine_filename": quarantine_name,
+        "quality_summary": quality_summary,
         "label_warning": label_warning,
-        "status": "VALIDATED" if invalid_dt == 0 and invalid_amount == 0 else "NEEDS_REVIEW",
+        "status": (
+            "QUARANTINED" if valid_frame.empty
+            else "PARTIAL_QUARANTINE" if not quarantined_frame.empty
+            else "VALIDATED"
+        ),
         "uploaded_at": datetime.now(timezone.utc).isoformat(),
-        "note": "Scored with ML Random Forest and integrated into dashboard.",
-        "processing_status": "PROCESSED" if not scoring_error else "FAILED",
+        "note": "Valid rows scored with ML Random Forest; invalid rows quarantined.",
+        "processing_status": (
+            "QUARANTINED" if valid_frame.empty
+            else "FAILED" if scoring_error
+            else "PARTIAL" if not quarantined_frame.empty
+            else "PROCESSED"
+        ),
         "scoring_stats": scoring_stats,
     }
 
@@ -426,9 +792,17 @@ def upload_dataset():
             "dataset": entry,
         }), 503
 
+    if valid_frame.empty:
+        return jsonify({
+            "ok": False,
+            "error": "Semua baris dikarantina; tidak ada transaksi yang di-score.",
+            "dataset": entry,
+        }), 422
+
     susp_count = scoring_stats.get("predicted_suspicious", 0)
     high_count = scoring_stats.get("high_risk", 0)
-    msg = (f"Berhasil mengimpor {len(frame):,} transaksi dari {upload.filename}. "
+    msg = (f"{len(valid_frame):,} transaksi valid di-score dari {len(frame):,} baris "
+           f"pada {upload.filename}; {len(quarantined_frame):,} baris dikarantina. "
            f"Model ML mendeteksi {susp_count:,} transaksi mencurigakan ({high_count:,} risiko tinggi). "
            f"Dashboard dan Alert Queue langsung diperbarui!")
 
@@ -541,7 +915,110 @@ def _persist_aml_predictions(scored, batch_id, dataset_name, user_id):
     return len(alert_rows)
 
 
+def _persist_quarantine_rows(
+    batch_id,
+    filename,
+    dataset_name,
+    user_id,
+    quarantined_frame,
+    received_rows,
+    accepted_rows,
+    quality_summary,
+    files_summary,
+    batch_exists,
+):
+    """Persist quarantine reasons and row data in Supabase for serverless durability."""
+    if quarantined_frame.empty:
+        return
+
+    from backend.utils.db import get_db_cursor
+
+    row_data = json.loads(
+        quarantined_frame.drop(columns=["quarantine_reason"]).to_json(
+            orient="records",
+            date_format="iso",
+        )
+    )
+    records = []
+    for (row_index, row), values in zip(
+        quarantined_frame.iterrows(),
+        row_data,
+    ):
+        records.append((
+            batch_id,
+            int(row_index) + 2,
+            str(row["quarantine_reason"]),
+            json.dumps(values, ensure_ascii=False),
+        ))
+
+    with get_db_cursor(commit=True) as cursor:
+        if batch_exists:
+            cursor.execute(
+                """
+                UPDATE public.upload_batches
+                SET received_rows = %s,
+                    quarantined_rows = %s,
+                    quarantine_summary = %s::jsonb,
+                    overall_status = 'PARTIAL',
+                    status = 'PARTIAL'
+                WHERE batch_id = %s
+                """,
+                (
+                    int(received_rows),
+                    int(len(quarantined_frame)),
+                    json.dumps(quality_summary),
+                    batch_id,
+                ),
+            )
+        else:
+            cursor.execute(
+                """
+                INSERT INTO public.upload_batches (
+                    batch_id, filename, dataset_name, total_rows, status,
+                    upload_type, user_id, files_summary, processed_at,
+                    fraud_status, aml_status, overall_status, received_rows,
+                    quarantined_rows, quarantine_summary
+                )
+                VALUES (%s, %s, %s, %s, 'QUARANTINED', 'DUAL', %s, %s, NOW(),
+                        'NOT_RUN', 'NOT_RUN', 'QUARANTINED', %s, %s, %s::jsonb)
+                ON CONFLICT (batch_id) DO NOTHING
+                """,
+                (
+                    batch_id,
+                    filename[:255],
+                    dataset_name,
+                    int(accepted_rows),
+                    user_id,
+                    json.dumps(files_summary, ensure_ascii=False),
+                    int(received_rows),
+                    int(len(quarantined_frame)),
+                    json.dumps(quality_summary),
+                ),
+            )
+
+        insert_quarantined_sql = """
+            INSERT INTO public.quarantined_upload_rows
+                (batch_id, row_number, quarantine_reason, row_data)
+            VALUES (%s, %s, %s, %s::jsonb)
+            ON CONFLICT (batch_id, row_number) DO UPDATE SET
+                quarantine_reason = EXCLUDED.quarantine_reason,
+                row_data = EXCLUDED.row_data
+        """
+        insert_upload_errors_sql = """
+            INSERT INTO public.upload_errors (batch_id, row_number, error_message)
+            VALUES (%s, %s, %s)
+        """
+        for start in range(0, len(records), 500):
+            chunk = records[start:start + 500]
+            cursor.executemany(insert_quarantined_sql, chunk)
+            cursor.executemany(
+                insert_upload_errors_sql,
+                [(batch, row_number, reason) for batch, row_number, reason, _ in chunk],
+            )
+
+
 @dataset_bp.post("/api/datasets/unified-upload")
+@require_roles(*OPS_WRITE_ROLES)
 def unified_upload():
     """Scores uploaded transactions through both AML and Fraud pipelines."""
     current_usr = get_current_user()
@@ -574,6 +1051,43 @@ def unified_upload():
     if validation_errors:
         return jsonify({"ok": False, "error": "Data tidak valid: " + " | ".join(validation_errors)}), 400
 
+    original_transaction_rows = int(len(transaction)) if transaction is not None else 0
+    quarantined_frame = pd.DataFrame()
+    quality_summary = {}
+    if transaction is not None:
+        time_col = next(
+            (
+                column
+                for column in (
+                    "value_datetime_utc",
+                    "transaction_time",
+                    "transaction_timestamp",
+                    "created_at",
+                    "time",
+                )
+                if column in transaction.columns
+            ),
+            None,
+        )
+        amount_col = next(
+            (
+                column
+                for column in ("amount_idr", "amount", "amount_original")
+                if column in transaction.columns
+            ),
+            None,
+        )
+        if time_col is None or amount_col is None:
+            return jsonify({
+                "ok": False,
+                "error": "Kolom waktu dan nominal transaksi diperlukan untuk validasi baris.",
+            }), 400
+        transaction, quarantined_frame, quality_summary = _partition_transaction_quality(
+            transaction, time_col, amount_col
+        )
+        transaction = transaction.reset_index(drop=True)
+        frames["transaction"] = transaction
+
     batch_id = f"FCIP-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:8].upper()}"
     dataset_name = (request.form.get("dataset_name") or "FCIP Unified Batch").strip()[:80]
     user_id = current_usr.get("user_id") if current_usr else "usr_admin"
@@ -582,9 +1096,17 @@ def unified_upload():
     for item in files:
         safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(item["filename"]).name)[:100]
         stored_name = f"{batch_id}_{safe_name}"
-        STAGING_DIR.mkdir(parents=True, exist_ok=True)
-        (STAGING_DIR / stored_name).write_bytes(item["raw"])
+        if not os.getenv("VERCEL"):
+            STAGING_DIR.mkdir(parents=True, exist_ok=True)
+            (STAGING_DIR / stored_name).write_bytes(item["raw"])
         safe_names.append(stored_name)
+
+    quarantine_name = None
+    if not quarantined_frame.empty:
+        quarantine_name = f"{batch_id}_quarantine.csv"
+        if not os.getenv("VERCEL"):
+            STAGING_DIR.mkdir(parents=True, exist_ok=True)
+            quarantined_frame.to_csv(STAGING_DIR / quarantine_name, index=False)
 
     def save_registry(processing_status, aml_status, fraud_status, aml_stats=None, fraud_stats=None, dtype="DUAL", row_count=0):
         entry = {
@@ -597,6 +1119,12 @@ def unified_upload():
             "filenames": safe_names,
             "total_files": len(files),
             "rows": int(row_count),
+            "accepted_rows": int(row_count),
+            "received_rows": original_transaction_rows,
+            "quarantined_rows": int(len(quarantined_frame)),
+            "quality_summary": quality_summary,
+            "quarantine_filename": quarantine_name,
+            "quarantine_url": f"/api/datasets/{batch_id}/quarantine" if quarantine_name else None,
             "uploaded_at": uploaded_at,
             "user_id": user_id,
             "processing_status": processing_status,
@@ -608,6 +1136,50 @@ def unified_upload():
         registry = read_registry()
         registry.insert(0, entry)
         write_registry(registry)
+
+    if transaction is not None and transaction.empty:
+        save_registry(
+            "QUARANTINED",
+            "NOT_RUN",
+            "NOT_RUN",
+            dtype="DUAL",
+            row_count=0,
+        )
+        try:
+            _persist_quarantine_rows(
+                batch_id,
+                ", ".join(safe_names),
+                dataset_name,
+                user_id,
+                quarantined_frame,
+                original_transaction_rows,
+                0,
+                quality_summary,
+                safe_names,
+                batch_exists=False,
+            )
+        except Exception as exc:
+            update_dataset_registry(
+                batch_id,
+                processing_status="FAILED",
+                persistence_error=f"{type(exc).__name__}: {exc}",
+            )
+            return jsonify({
+                "ok": False,
+                "error": "Baris karantina dibuat, tetapi gagal disimpan ke Supabase.",
+                "details": str(exc),
+                "batch_id": batch_id,
+            }), 503
+        return jsonify({
+            "ok": False,
+            "error": "Semua baris transaksi dikarantina; tidak ada transaksi yang di-score.",
+            "batch_id": batch_id,
+            "overall_status": "QUARANTINED",
+            "accepted_rows": 0,
+            "quarantined_rows": int(len(quarantined_frame)),
+            "quality_summary": quality_summary,
+            "quarantine_url": f"/api/datasets/{batch_id}/quarantine",
+        }), 422
 
     if transaction is None and has_fraud_4:
         try:
@@ -665,12 +1237,18 @@ def unified_upload():
         }), 201
 
     tx_rows = int(len(transaction))
+    ref_frames = {
+        key: frames[key]
+        for key in ("account", "customer", "device", "merchant")
+        if key in frames
+    }
     try:
         scored, aml_stats = score_and_integrate_dataset(
             transaction,
             dataset_id=batch_id,
             dataset_name=dataset_name,
             persist=False,
+            ref_frames=ref_frames,
         )
     except Exception as exc:
         save_registry("FAILED", "FAILED", "NOT_RUN", row_count=tx_rows)
@@ -710,7 +1288,32 @@ def unified_upload():
             "batch_id": batch_id,
         }), 500
 
-    save_registry("COMPLETED", "COMPLETED", "COMPLETED", aml_stats, fraud_result, row_count=tx_rows)
+    if not quarantined_frame.empty:
+        try:
+            _persist_quarantine_rows(
+                batch_id,
+                ", ".join(safe_names),
+                dataset_name,
+                user_id,
+                quarantined_frame,
+                original_transaction_rows,
+                tx_rows,
+                quality_summary,
+                safe_names,
+                batch_exists=True,
+            )
+        except Exception as exc:
+            save_registry("PARTIAL", "FAILED", "COMPLETED", aml_stats, fraud_result, row_count=tx_rows)
+            return jsonify({
+                "ok": False,
+                "partial": True,
+                "error": "Scoring selesai, tetapi baris karantina gagal disimpan ke Supabase.",
+                "details": str(exc),
+                "batch_id": batch_id,
+            }), 503
+
+    overall_status = "PARTIAL" if not quarantined_frame.empty else "COMPLETED"
+    save_registry(overall_status, "COMPLETED", "COMPLETED", aml_stats, fraud_result, row_count=tx_rows)
     fraud_samples = {
         row["transaction_id"]: row
         for row in fraud_result.get("sample_transactions", [])
@@ -732,25 +1335,32 @@ def unified_upload():
     return jsonify({
         "ok": True,
         "message": (
-            f"Berhasil memproses {len(transaction):,} transaksi dengan AML dan Fraud. "
+            f"Berhasil memproses {len(transaction):,} transaksi valid dari "
+            f"{original_transaction_rows:,} baris dengan AML dan Fraud; "
+            f"{len(quarantined_frame):,} baris dikarantina. "
             f"AML mendeteksi {aml_stats['predicted_suspicious']:,}; "
             f"Fraud mendeteksi {fraud_result.get('predicted_suspicious', 0):,}."
         ),
         "batch_id": batch_id,
         "upload_type": "DUAL",
         "total_transactions": int(len(transaction)),
-        "overall_status": "COMPLETED",
+        "overall_status": overall_status,
         "aml_status": "COMPLETED",
         "aml_suspicious": aml_stats["predicted_suspicious"],
         "aml_alerts_created": aml_alerts_created,
         "fraud_status": "COMPLETED",
         "fraud_detected": fraud_result.get("predicted_suspicious", 0),
         "fraud_alerts_created": fraud_result.get("fraud_alerts_created", 0),
+        "accepted_rows": len(transaction),
+        "quarantined_rows": int(len(quarantined_frame)),
+        "quality_summary": quality_summary,
+        "quarantine_url": f"/api/datasets/{batch_id}/quarantine" if quarantine_name else None,
         "sample_transactions": sample_transactions,
     }), 201
 
 
 @dataset_bp.route("/api/dummy/generate", methods=["GET", "POST"])
+@require_roles(*OPS_WRITE_ROLES)
 def api_generate_dummy():
     """Generates synthetic test transactions."""
     try:
@@ -761,8 +1371,9 @@ def api_generate_dummy():
 
 
 @dataset_bp.post("/api/fraud/upload")
+@require_roles(*OPS_WRITE_ROLES)
 def upload_fraud():
-    """Processes relational Fraud multi-dataset uploads with Fraud Isolation Forest pipeline."""
+    """Processes relational Fraud multi-dataset uploads with the fraud classifier."""
     try:
         from backend.fraud.processor import execute_fraud_pipeline
     except Exception as exc:
@@ -788,11 +1399,12 @@ def upload_fraud():
         return jsonify({"ok": False, "error": "Dataset transaksi ('transaction') wajib disertakan dalam upload Fraud."}), 400
 
     batch_name = (request.form.get("dataset_name") or "Fraud Dataset Batch").strip()[:80]
+    threshold_input = request.form.get("threshold")
     try:
-        threshold = float(request.form.get("threshold", 0.5))
+        threshold = float(threshold_input) if threshold_input not in (None, "") else None
     except (ValueError, TypeError):
-        threshold = 0.5
-    if not 0 <= threshold <= 1:
+        return jsonify({"ok": False, "error": "threshold harus berupa angka antara 0 dan 1."}), 400
+    if threshold is not None and not 0 <= threshold <= 1:
         return jsonify({"ok": False, "error": "threshold harus antara 0 dan 1."}), 400
 
     batch_id = f"FRD-BATCH-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
@@ -809,7 +1421,7 @@ def upload_fraud():
             threshold=threshold
         )
     except Exception as exc:
-        return jsonify({"ok": False, "error": f"Eksekusi pipeline Fraud Isolation Forest gagal: {exc}"}), 500
+        return jsonify({"ok": False, "error": f"Eksekusi model Fraud gagal: {exc}"}), 500
 
     if not pipeline_res.get("ok"):
         return jsonify(pipeline_res), 422
@@ -833,7 +1445,7 @@ def upload_fraud():
                 "channel": "MOBILE_APP",
                 "fraud_score": score_float,
                 "risk_level": sa.get("risk_level", "HIGH"),
-                "rules_triggered": sa.get("reason", "Fraud Isolation Forest")
+                "rules_triggered": sa.get("reason", "Fraud model")
             })
 
     frontend_pipeline_result = {
@@ -855,7 +1467,7 @@ def upload_fraud():
         "rows": total_tx,
         "uploaded_at": datetime.now(timezone.utc).isoformat(),
         "processing_status": "COMPLETED",
-        "note": "Scored with Fraud Isolation Forest pipeline and integrated into alerts."
+        "note": "Scored with the fraud classification pipeline and integrated into alerts."
     }
     registry = read_registry()
     registry.insert(0, registry_entry)
@@ -863,15 +1475,16 @@ def upload_fraud():
 
     return jsonify({
         "ok": True,
-        "message": f"Dataset Fraud '{batch_name}' berhasil diproses oleh Fraud Isolation Forest! {susp_cnt} anomali terdeteksi.",
+        "message": f"Dataset Fraud '{batch_name}' berhasil diproses oleh model Fraud! {susp_cnt} transaksi ditandai suspicious.",
         "batch_id": batch_id,
         "pipeline_result": frontend_pipeline_result
     }), 201
 
 
 @dataset_bp.post("/api/fraud/process")
+@require_roles(*OPS_WRITE_ROLES)
 def process_fraud_batch():
-    """Executes Fraud Isolation Forest scoring against an existing AML batch."""
+    """Executes fraud model scoring against an existing AML batch."""
     try:
         from backend.fraud.processor import execute_fraud_pipeline
     except Exception as exc:
@@ -879,11 +1492,12 @@ def process_fraud_batch():
 
     payload = request.get_json(silent=True) or {}
     batch_id = str(payload.get("batch_id") or "").strip() or None
+    threshold_input = payload.get("threshold")
     try:
-        threshold = float(payload.get("threshold", 0.5))
+        threshold = float(threshold_input) if threshold_input is not None else None
     except (ValueError, TypeError):
-        threshold = 0.5
-    if not 0 <= threshold <= 1:
+        return jsonify({"ok": False, "error": "threshold harus berupa angka antara 0 dan 1."}), 400
+    if threshold is not None and not 0 <= threshold <= 1:
         return jsonify({"ok": False, "error": "threshold harus antara 0 dan 1."}), 400
 
     current_usr = get_current_user()
@@ -899,6 +1513,7 @@ def process_fraud_batch():
 
 
 @dataset_bp.get("/api/fraud/batches")
+@require_roles(*OPS_READ_ROLES)
 def get_fraud_batches():
     """Returns list of processed fraud dataset batches from upload_batches table."""
     try:
@@ -924,11 +1539,11 @@ def get_fraud_batches():
 
 
 @dataset_bp.post("/api/datasets/<upload_id>/close")
+@require_roles("admin", "supervisor")
 def close_dataset_endpoint(upload_id):
     """Marks an upload batch as CLOSED so it no longer appears as active."""
     try:
         from backend.config.settings import MYSQL_AVAILABLE
-        from backend.services.auth_service import get_current_user
         from backend.utils.db import get_db_cursor
 
         if not MYSQL_AVAILABLE:
