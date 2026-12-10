@@ -37,12 +37,15 @@ MODELS_DIR = BACKEND_DIR / "models"
 AML_MODELS_DIR = MODELS_DIR / "aml"
 FRAUD_MODELS_DIR = MODELS_DIR / "fraud"
 
-# Fraud Model Paths (Isolation Forest)
-FRAUD_PRIMARY_MODEL_PATH = FRAUD_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline.joblib"
+# Fraud Model Paths (V3 Random Forest with legacy fallbacks)
+FRAUD_PRIMARY_MODEL_PATH = FRAUD_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline_v3.joblib"
+FRAUD_FALLBACK_MODEL_PATH = FRAUD_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline.joblib"
 FRAUD_ALT_MODEL_PATH = AML_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline.joblib"
 FRAUD_LEGACY_MODEL_PATH = PROJECT_ROOT / "models" / "fcip_fraud_isolation_forest_pipeline.joblib"
 if FRAUD_PRIMARY_MODEL_PATH.exists():
     FRAUD_MODEL_PATH = FRAUD_PRIMARY_MODEL_PATH
+elif FRAUD_FALLBACK_MODEL_PATH.exists():
+    FRAUD_MODEL_PATH = FRAUD_FALLBACK_MODEL_PATH
 elif FRAUD_ALT_MODEL_PATH.exists():
     FRAUD_MODEL_PATH = FRAUD_ALT_MODEL_PATH
 elif FRAUD_LEGACY_MODEL_PATH.exists():
@@ -50,19 +53,24 @@ elif FRAUD_LEGACY_MODEL_PATH.exists():
 else:
     FRAUD_MODEL_PATH = FRAUD_PRIMARY_MODEL_PATH
 
-FRAUD_METRICS_PATH = FRAUD_MODELS_DIR / "fcip_fraud_metrics.json"
+FRAUD_METRICS_PATH = FRAUD_MODELS_DIR / "fcip_fraud_metrics_v3.json"
+if not FRAUD_METRICS_PATH.exists():
+    FRAUD_METRICS_PATH = FRAUD_MODELS_DIR / "fcip_fraud_metrics.json"
 if not FRAUD_METRICS_PATH.exists():
     FRAUD_METRICS_PATH = AML_MODELS_DIR / "fcip_fraud_metrics.json"
 if not FRAUD_METRICS_PATH.exists():
     FRAUD_METRICS_PATH = PROJECT_ROOT / "models" / "fcip_fraud_metrics.json"
 
 # Active AML Model & Scored Transactions Paths (with fallbacks)
-PRIMARY_MODEL_PATH = AML_MODELS_DIR / "fcip_aml_random_forest_pipeline.joblib"
+PRIMARY_MODEL_PATH = AML_MODELS_DIR / "fcip_aml_random_forest_pipeline_v3.joblib"
+PRIMARY_MODEL_FALLBACK_PATH = AML_MODELS_DIR / "fcip_aml_random_forest_pipeline.joblib"
 SECONDARY_MODEL_PATH = AML_MODELS_DIR / "aml_random_forest_pipeline.joblib"
 LEGACY_MODEL_PATH = PROJECT_ROOT / "models" / "fcip_aml_random_forest_pipeline.joblib"
 
 if PRIMARY_MODEL_PATH.exists():
     MODEL_PATH = PRIMARY_MODEL_PATH
+elif PRIMARY_MODEL_FALLBACK_PATH.exists():
+    MODEL_PATH = PRIMARY_MODEL_FALLBACK_PATH
 elif SECONDARY_MODEL_PATH.exists():
     MODEL_PATH = SECONDARY_MODEL_PATH
 elif LEGACY_MODEL_PATH.exists():
@@ -70,7 +78,9 @@ elif LEGACY_MODEL_PATH.exists():
 else:
     MODEL_PATH = PRIMARY_MODEL_PATH
 
-METRICS_PATH = AML_MODELS_DIR / "fcip_model_metrics.json"
+METRICS_PATH = AML_MODELS_DIR / "fcip_model_metrics_v3.json"
+if not METRICS_PATH.exists():
+    METRICS_PATH = AML_MODELS_DIR / "fcip_model_metrics.json"
 if not METRICS_PATH.exists():
     METRICS_PATH = AML_MODELS_DIR / "AML_RANDOM_FOREST_METRICS.json"
 if not METRICS_PATH.exists():
