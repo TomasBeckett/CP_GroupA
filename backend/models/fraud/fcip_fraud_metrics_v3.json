@@ -1,0 +1,155 @@
+{
+  "model_name": "FraudRandomForest",
+  "algorithm": "RandomForestClassifier (Supervised)",
+  "dataset_source": "FCIP_Transaction_SYNTHETIC_REALISTIC_V3_100000.csv",
+  "target_label_column": "fraud_label",
+  "artifact_suffix": "_v3",
+  "feature_count": 46,
+  "split_method": "Chronological 70% train / 15% validation / 15% test",
+  "train_rows": 70000,
+  "validation_rows": 15000,
+  "test_rows": 15000,
+  "train_period_start": "2025-07-05 14:18:03",
+  "train_period_end": "2026-07-02 13:33:07",
+  "validation_period_start": "2026-07-02 13:34:04",
+  "validation_period_end": "2026-08-11 12:59:10",
+  "test_period_start": "2026-08-11 12:59:19",
+  "test_period_end": "2026-09-19 23:54:19",
+  "decision_threshold": 0.694745,
+  "validation_f1_suspicious": 0.778,
+  "train_roc_auc": 0.9973,
+  "train_f1_suspicious": 0.8005,
+  "test_roc_auc": 0.9868,
+  "test_pr_auc": 0.7955,
+  "test_f1_suspicious": 0.6885,
+  "precision_suspicious": 0.6269,
+  "recall_suspicious": 0.7636,
+  "f1_suspicious": 0.6885,
+  "precision_normal": 0.9947,
+  "recall_normal": 0.9898,
+  "f1_normal": 0.9922,
+  "confusion_matrix": [
+    [
+      14520,
+      150
+    ],
+    [
+      78,
+      252
+    ]
+  ],
+  "classification_report": {
+    "NORMAL": {
+      "precision": 0.9946568023016852,
+      "recall": 0.9897750511247444,
+      "f1-score": 0.992209922099221,
+      "support": 14670.0
+    },
+    "SUSPICIOUS": {
+      "precision": 0.6268656716417911,
+      "recall": 0.7636363636363637,
+      "f1-score": 0.6885245901639344,
+      "support": 330.0
+    },
+    "accuracy": 0.9848,
+    "macro avg": {
+      "precision": 0.8107612369717381,
+      "recall": 0.876705707380554,
+      "f1-score": 0.8403672561315777,
+      "support": 15000.0
+    },
+    "weighted avg": {
+      "precision": 0.9865653974271675,
+      "recall": 0.9848,
+      "f1-score": 0.9855288447966447,
+      "support": 15000.0
+    }
+  },
+  "pattern_detection_rates": {
+    "AMBIGUOUS_LABEL_NORMAL_TO_SUSPICIOUS": {
+      "total": 34,
+      "detected_suspicious": 2,
+      "detection_rate": 0.0588,
+      "avg_risk_percent": 16.53
+    },
+    "AMBIGUOUS_LABEL_SUSPICIOUS_TO_NORMAL": {
+      "total": 43,
+      "detected_suspicious": 6,
+      "detection_rate": 0.1395,
+      "avg_risk_percent": 30.89
+    },
+    "FRAUD_COMPROMISED_DEVICE": {
+      "total": 90,
+      "detected_suspicious": 75,
+      "detection_rate": 0.8333,
+      "avg_risk_percent": 81.0
+    },
+    "LEGITIMATE_RISK_LIKE_ACTIVITY": {
+      "total": 2856,
+      "detected_suspicious": 93,
+      "detection_rate": 0.0326,
+      "avg_risk_percent": 16.3
+    },
+    "NORMAL": {
+      "total": 10377,
+      "detected_suspicious": 39,
+      "detection_rate": 0.0038,
+      "avg_risk_percent": 10.31
+    },
+    "P02_STRUCTURING": {
+      "total": 131,
+      "detected_suspicious": 0,
+      "detection_rate": 0.0,
+      "avg_risk_percent": 19.14
+    },
+    "P03_RAPID_FUND_MOVEMENT": {
+      "total": 114,
+      "detected_suspicious": 87,
+      "detection_rate": 0.7632,
+      "avg_risk_percent": 75.69
+    },
+    "P04_SUDDEN_SPIKE": {
+      "total": 82,
+      "detected_suspicious": 0,
+      "detection_rate": 0.0,
+      "avg_risk_percent": 20.07
+    },
+    "P05_DORMANT_REACTIVATION": {
+      "total": 42,
+      "detected_suspicious": 0,
+      "detection_rate": 0.0,
+      "avg_risk_percent": 17.51
+    },
+    "P06_HIGH_VELOCITY": {
+      "total": 171,
+      "detected_suspicious": 0,
+      "detection_rate": 0.0,
+      "avg_risk_percent": 18.18
+    },
+    "P09_MANY_TO_ONE": {
+      "total": 69,
+      "detected_suspicious": 6,
+      "detection_rate": 0.087,
+      "avg_risk_percent": 36.28
+    },
+    "P10_UNUSUAL_SETTLEMENT": {
+      "total": 71,
+      "detected_suspicious": 3,
+      "detection_rate": 0.0423,
+      "avg_risk_percent": 17.22
+    },
+    "P11_CIRCULAR_PATTERN": {
+      "total": 127,
+      "detected_suspicious": 0,
+      "detection_rate": 0.0,
+      "avg_risk_percent": 22.66
+    },
+    "SUSPICIOUS_HARD_CASE": {
+      "total": 793,
+      "detected_suspicious": 91,
+      "detection_rate": 0.1148,
+      "avg_risk_percent": 28.46
+    }
+  },
+  "synthetic_label_assumption": "Label Fraud v3 disimulasikan dari transaksi rapid fund movement dan sebagian grup burst pada perangkat rooted; ini bukan label hasil investigasi."
+}
